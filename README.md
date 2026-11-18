@@ -114,6 +114,24 @@ belastning er det kun friktionen, der bremser rotoren: ved 8 m/s når spidserne
 ca. 80 m/s, ved 10 m/s over 100 m/s. Appen viser begge dele under "Styrke og
 sikkerhed".
 
+## Tests
+
+Testene tjekker beregningerne uden at starte appen: profilernes form,
+polartabellerne, BEM-beregneren, at generatormodellen rammer dyno-målingerne,
+standarddesignets ydelse (ca. 19 W ved 6 m/s, start ved ca. 3,25 m/s), at
+YBlade v3 kan læse den eksporterede fil, og serverens API. De tager under et
+halvt minut:
+
+```bash
+cd "Q blade esay/vindmoelle-designer"
+../venv/bin/python -m unittest discover -s tests
+```
+
+Kør dem, før du ændrer noget i `core/`, og igen bagefter. Fejler en test, har
+ændringen flyttet tallene — det kan være meningen, men så skal testen rettes
+med vilje. Eksport-testen springes over, hvis YBlade v3 ikke ligger i
+`~/Desktop/Fysik Klubben/YBlade_v3`.
+
 ## Mappens indhold
 
 ```
@@ -129,6 +147,7 @@ core/              beregningerne
 web/               brugerfladen
 data/              polartabeller og profilkoordinater
 tools/             build_polars.py (laver polartabellerne), crosscheck.py
+tests/             test af beregningerne (se "Tests")
 exports/           dine eksporterede .json-filer
 legacy/            de oprindelige scripts (bruges ikke af appen)
 ```
