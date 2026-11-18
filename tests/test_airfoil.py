@@ -4,6 +4,7 @@ trailing edge the printer gets, and the thickness the polars were made for.
 
     ../venv/bin/python -m unittest discover -s tests
 """
+import json
 import os
 import sys
 import unittest
@@ -86,6 +87,43 @@ class Thickness(unittest.TestCase):
         # S823 is a 21 % section, S822 a 16 % one
         self.assertAlmostEqual(airfoil.thickness_ratio(airfoil.s82x(0.0)), 0.21, delta=0.01)
         self.assertAlmostEqual(airfoil.thickness_ratio(airfoil.s82x(1.0)), 0.16, delta=0.005)
+
+    def test_lowre_thickness_is_the_shape_parameter(self):
+        for family in ("sg6043", "e387"):
+            for t in (0.08, 0.12, 0.16, 0.20):
+                with self.subTest(family=family, t=t):
+                    c = airfoil.coordinates(family, t)
+                    self.assertAlmostEqual(airfoil.thickness_ratio(c), t, delta=0.002)
+
+    def test_lowre_native_sections(self):
+        # published thickness / camber: SG6043 10.0 % / 5.5 %, E387 9.07 % / 3.8 %
+        for family, t, camber in (("sg6043", 0.100, 0.055), ("e387", 0.0907, 0.038)):
+            with self.subTest(family=family):
+                self.assertAlmostEqual(airfoil.native_thickness(family), t, delta=0.001)
+                c = airfoil.coordinates(family, 0.14)
+                mid = 0.5 * (c[:N][::-1, 1] + c[N - 1:, 1])
+                self.assertAlmostEqual(float(mid.max()), camber, delta=0.001)
+
+    def test_lowre_keeps_the_published_outline(self):
+        # at its own thickness the section lies on the published points (the
+        # small offset is the chord line drawn through the true nose)
+        with open(os.path.join(airfoil.DATA_DIR, "sections_lowre.json")) as f:
+            published = json.load(f)["airfoils"]
+        for family in ("sg6043", "e387"):
+            with self.subTest(family=family):
+                c = airfoil.coordinates(family, airfoil.native_thickness(family), n=200)
+                t = np.linspace(0.0, 1.0, 20)[:, None, None]
+                line = (c[:-1][None] * (1 - t) + c[1:][None] * t).reshape(-1, 2)
+                pts = np.array(published[family])
+                dist = np.hypot(*(pts[:, None, :] - line[None]).transpose(2, 0, 1)).min(axis=1)
+                self.assertLess(float(dist.max()), 0.0015)
+
+    def test_lowre_thickness_leaves_the_camber(self):
+        for family in ("sg6043", "e387"):
+            with self.subTest(family=family):
+                thin, thick = airfoil.coordinates(family, 0.08), airfoil.coordinates(family, 0.20)
+                mean = [0.5 * (c[:N][::-1, 1] + c[N - 1:, 1]) for c in (thin, thick)]
+                np.testing.assert_allclose(mean[0], mean[1], atol=1e-12)
 
     def test_section_properties_scale(self):
         p = airfoil.section_properties(airfoil.naca44(0.12))

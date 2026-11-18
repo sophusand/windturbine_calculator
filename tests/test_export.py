@@ -38,10 +38,11 @@ def import_yblade():
 
 
 class Export(unittest.TestCase):
+    design = Design()
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.design = Design()
         with mock.patch.object(export, "EXPORT_DIR", cls.tmp.name):
             cls.path, cls.n_sections, cls.n_points = export.export_blade(cls.design, "test_vinge")
         with open(cls.path) as f:
@@ -91,6 +92,11 @@ class Export(unittest.TestCase):
         # the printed trailing edge is already thicker than YBlade's minimum
         self.assertEqual(plan.opened, 0)
         self.assertAlmostEqual(plan.zs[0], self.design.hub_radius * 100, places=6)
+
+
+class ExportE387(Export):
+    """A family built from published coordinates goes through the same way."""
+    design = Design(family="e387", shape_root=0.16, shape_tip=0.09)
 
 
 if __name__ == "__main__":

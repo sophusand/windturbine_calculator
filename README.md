@@ -41,6 +41,38 @@ stations eget tværsnit, så tykkelsen ændrer sig langs bladet ligesom i design
 svar på spørgsmål som "hvordan får jeg den til at starte i svagere vind?".
 Kræver at `claude` er installeret på maskinen.
 
+## Profilfamilier
+
+Under "Profilfamilie" kan du vælge mellem fire slags tværsnit:
+
+- **NACA 44xx** (standard). Tykkelsen kan sættes fra 9 til 20 %.
+- **NREL S823 → S822.** Tykt S823 ved roden, glidende over i S822 ved spidsen.
+- **SG6043.** Lavet til små vindmøller: tyndt og stærkt krummet (10 % tykt,
+  5,5 % krumning). Tykkelsen kan sættes fra 8 til 20 %.
+- **Eppler E387.** Det mest målte profil ved lave Reynolds-tal (9 % tykt,
+  3,8 % krumning). Tykkelsen kan sættes fra 8 til 20 %.
+
+SG6043 og E387 er bygget af de offentliggjorte koordinater (UIUC's
+profildatabase, se `data/sections_lowre.json`). Når du ændrer tykkelsen, er
+det kun tykkelsen, der skaleres; krumningen, som giver løftet, bliver den samme.
+Skifter du familie, sættes tykkelserne til familiens egne standardværdier.
+
+Med standarddesignet (design-vinkel 6°) giver de omtrent:
+
+| Familie (rod → spids) | 4 m/s | 6 m/s | 8 m/s | Starter fra |
+|---|---|---|---|---|
+| NACA 44xx (18 → 10 %) | 5,0 W | 19,3 W | 43,1 W | 3,25 m/s |
+| S823 → S822 | 3,7 W | 14,6 W | 35,7 W | 3,0 m/s |
+| SG6043 (16 → 10 %) | 4,2 W | 15,8 W | 35,0 W | 3,3 m/s |
+| E387 (16 → 9 %) | 5,1 W | 19,7 W | 44,3 W | 3,2 m/s |
+
+E387 og NACA 44xx er lige gode — forskellen på 2–3 % er langt mindre end
+usikkerheden i profildataene, så NACA 44xx er fortsat standard. SG6043 har
+bedre glidetal end NACA 44xx ved Re 60.000–100.000, men giver alligevel mindre
+strøm her: den lille generator lader rotoren køre over sit designpunkt, og der
+falder SG6043's virkningsgrad hurtigere. Den giver også mere løft, så bladet
+bliver smallere og Reynolds-tallet lavere.
+
 ## Ind i Fusion 360
 
 Vingen importeres med **YBlade v3**, som ligger i `~/Desktop/Fysik Klubben/YBlade_v3`.

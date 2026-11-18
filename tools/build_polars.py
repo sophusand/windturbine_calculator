@@ -9,7 +9,8 @@ Needs NeuralFoil, which the app itself does not:
 
     python3 -m venv /tmp/polar-env
     /tmp/polar-env/bin/pip install neuralfoil
-    /tmp/polar-env/bin/python tools/build_polars.py
+    /tmp/polar-env/bin/python tools/build_polars.py            # every family
+    /tmp/polar-env/bin/python tools/build_polars.py sg6043     # just one
 
 How the numbers are made
 ------------------------
@@ -47,6 +48,8 @@ except ImportError:
 SHAPES = {
     "naca44": [0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.20],
     "s82x": [0.0, 0.25, 0.5, 0.75, 1.0],
+    "sg6043": [0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.16, 0.18, 0.20],
+    "e387": [0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.16, 0.18, 0.20],
 }
 RE = [20e3, 30e3, 40e3, 50e3, 60e3, 80e3, 100e3, 130e3, 160e3, 200e3, 300e3, 500e3]
 ALPHA_NF = np.arange(-16.0, 24.01, 0.5)

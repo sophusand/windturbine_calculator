@@ -60,6 +60,15 @@ class BestGlide(unittest.TestCase):
         self.assertTrue(1.1 < g["cl_max"] < 1.8, g)
         self.assertGreaterEqual(g["alpha_stall"], g["alpha"])
 
+    def test_lowre_sections_at_re_100k(self):
+        # Wind-tunnel data (Selig et al., UIUC) puts both around L/D 50-70 at
+        # Re 100,000 with maximum lift 1.2-1.6
+        for family, t in (("sg6043", 0.10), ("e387", 0.0907)):
+            with self.subTest(family=family):
+                g = polars.load(family).best_glide(t, 1e5)
+                self.assertTrue(45.0 < g["glide"] < 85.0, g)
+                self.assertTrue(1.1 < g["cl_max"] < 1.9, g)
+
     def test_glide_drops_with_reynolds(self):
         pol = polars.load("naca44")
         self.assertLess(pol.best_glide(0.12, 3e4)["glide"], pol.best_glide(0.12, 1.5e5)["glide"])

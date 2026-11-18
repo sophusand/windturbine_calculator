@@ -65,6 +65,21 @@ function familyInfo() {
   return options.families.find(f => f.key === $('family').value);
 }
 
+/* A new family starts from its own thicknesses: SG6043 and E387 are thinner
+   sections than NACA 44xx, and their sliders reach down to 8 %. */
+function applyFamily() {
+  const f = familyInfo();
+  if (f.shape_is_thickness) {
+    $('shape_root').max = f.shape_max;
+    $('shape_tip').min = f.shape_min;
+    ['shape_root', 'shape_tip'].forEach(id => {
+      $(id).value = f[id];
+      $(id + '_v').textContent = (+$(id).value * 100).toFixed(SLIDERS[id].dec);
+    });
+  }
+  refreshGeometry();
+}
+
 /* ----------------------------------------------------------------- job polling */
 
 function showProgress(on, text) {
@@ -421,6 +436,7 @@ async function init() {
   $('family').innerHTML = options.families
     .map(f => `<option value="${f.key}">${f.label}</option>`).join('');
   $('family').value = defaults.design.family;
+  $('shape_tip').min = familyInfo().shape_min;
   $('flow').innerHTML = Object.keys(options.flows)
     .map(k => `<option value="${k}">${options.flows[k]}</option>`).join('');
   $('flow').value = defaults.design.flow;
@@ -437,7 +453,8 @@ async function init() {
   GEN_FIELDS.forEach(f => { $(f).value = defaults.generator[f]; });
   $('gear_efficiency').value = defaults.drivetrain.gear_efficiency;
 
-  ['family', 'flow'].forEach(id => $(id).addEventListener('change', refreshGeometry));
+  $('family').addEventListener('change', applyFamily);
+  $('flow').addEventListener('change', refreshGeometry);
   $('btn-compute').addEventListener('click', compute);
   $('btn-export').addEventListener('click', doExport);
   $('btn-convergence').addEventListener('click', checkConvergence);

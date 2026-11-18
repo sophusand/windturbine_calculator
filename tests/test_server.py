@@ -25,7 +25,7 @@ def api(path, payload=None):
 class Api(unittest.TestCase):
     def test_options(self):
         out = api("/api/options")
-        self.assertEqual({f["key"] for f in out["families"]}, {"naca44", "s82x"})
+        self.assertEqual({f["key"] for f in out["families"]}, {"naca44", "s82x", "sg6043", "e387"})
         self.assertEqual(set(out["flows"]), {"n9", "n5"})
         self.assertEqual(set(out["defaults"]), {"design", "generator", "drivetrain"})
         self.assertEqual(out["defaults"]["design"]["blade_length"], 0.40)
