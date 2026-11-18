@@ -14,7 +14,10 @@ const GEN_FIELDS = ['ke', 'v_drop', 'r0', 'r1', 'friction0', 'friction1', 'max_c
 let options = null;
 let defaults = null;
 let lastAnalysis = null;
+let lastEnergy = null;
 let geomTimer = null;
+let energyTimer = null;
+let energySeq = 0;
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -237,6 +240,8 @@ function renderGenerator(result, gen) {
              `<div class="v">${bl.load_ohm.toFixed(0)} Ω</div>` +
              `<div class="x">${bl.power.toFixed(1)} W ved ${bl.current.toFixed(2)} A</div></div>`;
   }
+  // filled in by renderEnergy, which also runs on its own when the mean wind moves
+  stats += `<div class="stat" id="stat-energy"><div class="k">Energi pr. år</div><div class="v">—</div></div>`;
   $('gen-summary').innerHTML = `<div class="summary-grid">${stats}</div>`;
 
   const body = ops.map(o => {
@@ -279,6 +284,62 @@ function renderGenerator(result, gen) {
     `<th>TSR</th><th>Generator <span class="u">(o/min)</span></th><th>Strøm <span class="u">(A)</span></th><th>Spænding <span class="u">(V)</span></th>` +
     `<th>Effekt <span class="u">(W)</span></th><th>Spids <span class="u">(m/s)</span></th></tr></thead><tbody>${body}</tbody></table></div>` +
     notes;
+}
+
+/* ------------------------------------------------------------ energy per year */
+
+/* The BEM is done once per analysis; the year's energy only needs the power
+   curve and the mean wind, so the slider asks the server for just that. */
+async function updateEnergy() {
+  if (!lastAnalysis) return;
+  const seq = ++energySeq;
+  const e = await api('/api/energy', { power_curve: lastAnalysis.power_curve,
+                                       mean_wind: +$('mean_wind').value });
+  if (seq !== energySeq) return;  // the slider has moved on since
+  if (e.error) {
+    $('energy-out').hidden = false;
+    $('energy-warn').innerHTML = `<p class="warn">${e.error}</p>`;
+    return;
+  }
+  lastEnergy = e;
+  renderEnergy(e, lastAnalysis);
+}
+
+function renderEnergy(e, result) {
+  const kwh = e.kwh_year;
+  const hours = n => Math.round(n).toLocaleString('da-DK');
+  $('stat-energy').innerHTML =
+    `<div class="k">Energi pr. år ved ${e.mean_wind.toFixed(1)} m/s</div>` +
+    `<div class="v">${fix(kwh, kwh < 10 ? 1 : 0)} kWh</div>` +
+    `<div class="x">middeleffekt ${fix(e.mean_power, 1)} W</div>`;
+
+  $('energy-out').hidden = false;
+  $('energy-note').innerHTML =
+    `Vinden er fordelt efter en Rayleigh-fordeling med gennemsnit ${e.mean_wind.toFixed(1)} m/s. ` +
+    `Mellem vindhastighederne i tabellen er effekten læst af på en ret linje, og under den ` +
+    `laveste vind, møllen kører i, er den sat til 0. Så producerer møllen i ca. ` +
+    `${hours(e.hours_producing)} timer om året. <b>Over ${e.stop_wind.toFixed(0)} m/s regnes møllen som ` +
+    `stoppet</b> — stop den i hård vind — så den vind giver ingen energi ` +
+    `(ca. ${hours(e.hours_stopped)} timer om året). Den virkelige mølle giver nok 10–25 % mindre.`;
+  drawChart($('chart-energy'), {
+    title: 'Energi pr. år fordelt på vindhastighed',
+    series: [{ label: 'kWh/år', points: e.bins.map(b => [b.wind, b.kwh]), barWidth: 1 }],
+    xLabel: 'vindhastighed (m/s)', yLabel: 'energi (kWh/år)', yZero: true,
+  });
+
+  // energy from wind where the generator runs above its tested current
+  let warn = '';
+  const over = result.operating.find(o => o.ok && o.over_current && o.wind <= e.stop_wind);
+  if (over) {
+    const from = Math.floor(over.wind);
+    const part = e.bins.filter(b => b.from >= from).reduce((a, b) => a + b.kwh, 0);
+    if (part > 0) {
+      warn = `<p class="warn">Fra ca. ${from} m/s er strømmen højere, end generatoren er ` +
+             `afprøvet med (rød i tabellen). ${fix(part, part < 10 ? 1 : 0)} kWh af årets energi ` +
+             `(${fix(kwh > 0 ? part / kwh * 100 : 0, 0)} %) kommer fra den vind og er derfor usikker.</p>`;
+    }
+  }
+  $('energy-warn').innerHTML = warn;
 }
 
 function renderStructure(result) {
@@ -337,6 +398,7 @@ async function compute() {
     renderTorque(result);
     renderGenerator(result, body.generator);
     renderStructure(result);
+    await updateEnergy();
   } catch (e) {
     alert('Beregningen fejlede:\n\n' + e.message);
   } finally {
@@ -411,6 +473,11 @@ async function askAI(question) {
         start: lastAnalysis.start,
         best_load: lastAnalysis.best_load,
         structure: lastAnalysis.structure,
+        energy: lastEnergy && {
+          mean_wind: lastEnergy.mean_wind, kwh_year: lastEnergy.kwh_year,
+          mean_power: lastEnergy.mean_power, hours_producing: lastEnergy.hours_producing,
+          stopped_above_wind: lastEnergy.stop_wind,
+        },
       } : 'ikke beregnet endnu',
     });
     const res = await runJob('/api/ai', { question, context });
@@ -450,6 +517,17 @@ async function init() {
     el.addEventListener('input', () => { sync(); later(refreshGeometry, 150); });
   });
 
+  // not in SLIDERS: it changes the energy, not the blade
+  const mw = $('mean_wind');
+  mw.value = options.energy.mean_wind;
+  const syncWind = () => { $('mean_wind_v').textContent = (+mw.value).toFixed(1); };
+  syncWind();
+  mw.addEventListener('input', () => {
+    syncWind();
+    clearTimeout(energyTimer);
+    energyTimer = setTimeout(updateEnergy, 80);
+  });
+
   GEN_FIELDS.forEach(f => { $(f).value = defaults.generator[f]; });
   $('gear_efficiency').value = defaults.drivetrain.gear_efficiency;
 
@@ -464,6 +542,9 @@ async function init() {
     if (e.key === 'Enter') askAI($('ai-question').value);
   });
   window.addEventListener('resize', () => later(refreshGeometry, 200));
+  window.addEventListener('resize', () => {
+    if (lastEnergy && lastAnalysis) renderEnergy(lastEnergy, lastAnalysis);
+  });
 
   await refreshGeometry();
 }

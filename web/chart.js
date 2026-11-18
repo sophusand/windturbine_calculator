@@ -34,7 +34,7 @@ function fmtNum(v) {
 
 /**
  * drawChart(canvas, {
- *   series: [{ label, points: [[x,y],...], color?, dashed?, markers? }],
+ *   series: [{ label, points: [[x,y],...], color?, dashed?, markers?, barWidth? }],
  *   xLabel, yLabel, yZero (bool), bands: [{from,to,label}]
  * })
  */
@@ -73,7 +73,11 @@ function drawChart(canvas, opts) {
 
   let xs = [], ys = [];
   series.forEach(s => s.points.forEach(p => {
-    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) { xs.push(p[0]); ys.push(p[1]); }
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+      // a bar reaches half its width either side of its x
+      const h = (s.barWidth || 0) / 2;
+      xs.push(p[0] - h, p[0] + h); ys.push(p[1]);
+    }
   }));
   if (!xs.length) return;
 
@@ -128,6 +132,16 @@ function drawChart(canvas, opts) {
   series.forEach((s, i) => {
     const color = s.color || CHART_COLORS[i % CHART_COLORS.length];
     const pts = s.points.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    // barWidth: one bar per point, in x units (e.g. energy per 1 m/s of wind)
+    if (s.barWidth) {
+      ctx.fillStyle = color;
+      const y0 = Y(Math.max(yMin, 0));
+      pts.forEach(p => {
+        const x0 = X(p[0] - s.barWidth / 2), x1 = X(p[0] + s.barWidth / 2);
+        ctx.fillRect(x0 + 1, Math.min(Y(p[1]), y0), Math.max(x1 - x0 - 2, 1), Math.abs(y0 - Y(p[1])));
+      });
+      return;
+    }
     // pointsOnly: loose points that do not form a curve (e.g. the operating
     // points), so connecting them would invent a relationship that is not there.
     if (!s.pointsOnly) {

@@ -4,7 +4,7 @@ strength.
 """
 import numpy as np
 
-from . import airfoil, bem, polars
+from . import airfoil, bem, energy, polars
 from .design import Design, blade_geometry, section_coordinates
 from .generator import (Generator, Drivetrain, operating_point, load_torque,
                         breakaway_torque, best_load)
@@ -187,6 +187,9 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
     return {"rotor": rotor, "operating": operating,
             "start": {"torque_needed": float(need), "wind": start_wind, "wind_with_load": reach},
             "best_load": loads, "structure": strength, "chart": chart,
+            # for the energy over a year, which the page works out separately
+            # (/api/energy) so the mean wind can change without a new analysis
+            "power_curve": energy.power_curve(operating),
             "cl_ref": geom["cl_ref"], "limits": {"tip_speed": SAFE_TIP_SPEED}}
 
 

@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from core import airfoil, analysis, export, polars  # noqa: E402
+from core import airfoil, analysis, energy, export, polars  # noqa: E402
 from core.design import Design, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
@@ -196,6 +196,8 @@ def handle_api(path, payload):
     if path == "/api/options":
         return {"families": [dict(v, key=k) for k, v in airfoil.FAMILIES.items()],
                 "flows": polars.FLOWS,
+                "energy": {"mean_wind": energy.DEFAULT_MEAN_WIND,
+                           "stop_wind": energy.STOP_WIND},
                 "defaults": {"design": Design().to_dict(),
                              "generator": Generator().to_dict(),
                              "drivetrain": Drivetrain().to_dict()}}
@@ -211,6 +213,15 @@ def handle_api(path, payload):
 
     if path == "/api/ai":
         return {"job": job_ai(payload)}
+
+    if path == "/api/energy":
+        # cheap enough to answer directly: the page calls it while the
+        # mean-wind slider moves
+        try:
+            return energy.annual_energy(payload.get("power_curve") or [],
+                                        payload.get("mean_wind", energy.DEFAULT_MEAN_WIND))
+        except (TypeError, ValueError) as e:
+            return {"error": str(e)}
 
     if path == "/api/export":
         design = Design.from_dict(payload.get("design"))

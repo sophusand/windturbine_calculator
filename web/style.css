@@ -118,6 +118,7 @@ main {
 }
 .card h2 { margin: 0 0 4px; font-size: 16px; }
 .card .note { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.card h3 { margin: 22px 0 4px; font-size: 14px; }
 .charts-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 700px) { .charts-2 { grid-template-columns: 1fr; } }
 canvas { width: 100%; display: block; }

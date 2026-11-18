@@ -32,6 +32,16 @@ vridning er formler, ikke tunge beregninger.
 - hvor svag vind den selv kan starte i, og hvilken modstand der passer bedst
 - styrke: spændinger i bladet, trækket i bladroden og spidshastigheden — både
   med belastning og når den løber løbsk uden
+- energi pr. år (kWh) og middeleffekt ved den gennemsnitsvind, du sætter under
+  "Beregning", med et søjlediagram over hvilken vind energien kommer fra
+
+**Energi pr. år** fordeler vinden efter en Rayleigh-fordeling — den man bruger,
+når man kun kender gennemsnitsvinden — og lægger effekten i hver vindhastighed
+sammen over et år. Under den laveste vind, møllen kører i, giver den 0, og over
+12 m/s regnes den som stoppet, fordi den skal stoppes i hård vind. Skyderen
+"Gennemsnitsvind" opdaterer tallet med det samme uden at regne rotoren om.
+Har I ikke målt vinden, er 4–5 m/s et rimeligt gæt for et åbent sted i Danmark;
+mellem bygninger er den lavere.
 
 **Eksportér til Fusion** gemmer vingen som én `.json`-fil i `exports/`. Det er
 formatet, som YBlade v3 importerer: alle stationer med korde, vridning og hver
@@ -174,6 +184,7 @@ core/              beregningerne
   polars.py        løft og modstand
   bem.py           BEM-beregneren
   analysis.py      ydelse, kobling til generatoren, styrke
+  energy.py        energi pr. år ved en given gennemsnitsvind
   generator.py     generator, gear og belastning
   export.py        eksport til CAD
 web/               brugerfladen
