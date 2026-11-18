@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vindmølle Designer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>Vindmølle Designer</h1>
+    <span class="sub">Design og analysér en lille vindmøllevinge</span>
+  </div>
+  <div class="actions">
+    <button id="btn-compute" class="primary">Beregn ydelse</button>
+    <button id="btn-export" title="Gemmer en .json-fil, som YBlade v3 importerer i Fusion 360">Eksportér til Fusion</button>
+    <button id="btn-ai" class="ai">AI-assistent</button>
+  </div>
+</header>
+
+<div id="progress-bar" hidden>
+  <div class="track"><div class="fill" id="progress-fill"></div></div>
+  <span id="progress-text">Beregner...</span>
+</div>
+
+<main>
+  <aside id="params">
+    <section>
+      <h2>Rotor</h2>
+      <label>Bladlængde <span class="hint">nav til spids</span>
+        <div class="row"><input type="range" id="blade_length" min="0.15" max="1.0" step="0.01">
+        <output id="blade_length_v"></output><span class="unit">m</span></div>
+      </label>
+      <label>Nav-radius
+        <div class="row"><input type="range" id="hub_radius" min="0.02" max="0.15" step="0.005">
+        <output id="hub_radius_v"></output><span class="unit">m</span></div>
+      </label>
+      <label>Antal blade
+        <div class="row"><input type="range" id="blades" min="2" max="5" step="1">
+        <output id="blades_v"></output></div>
+      </label>
+      <label>Design-TSR <span class="hint">spidshastighedsforhold</span>
+        <div class="row"><input type="range" id="design_tsr" min="2" max="8" step="0.1">
+        <output id="design_tsr_v"></output></div>
+      </label>
+      <div class="derived" id="rotor-derived"></div>
+    </section>
+
+    <section>
+      <h2>Profil</h2>
+      <label>Profilfamilie
+        <select id="family"></select>
+      </label>
+      <div id="thickness-controls">
+        <label>Tykkelse ved roden
+          <div class="row"><input type="range" id="shape_root" min="0.12" max="0.20" step="0.005">
+          <output id="shape_root_v"></output><span class="unit">%</span></div>
+        </label>
+        <label>Tykkelse ved spidsen
+          <div class="row"><input type="range" id="shape_tip" min="0.09" max="0.16" step="0.005">
+          <output id="shape_tip_v"></output><span class="unit">%</span></div>
+        </label>
+      </div>
+      <label>Design-vinkel <span class="hint">indfaldsvinkel i designpunktet</span>
+        <div class="row"><input type="range" id="design_alpha" min="3" max="10" step="0.5">
+        <output id="design_alpha_v"></output><span class="unit">°</span></div>
+      </label>
+      <label>Største korde <span class="hint">ved roden</span>
+        <div class="row"><input type="range" id="chord_max" min="0.04" max="0.15" step="0.005">
+        <output id="chord_max_v"></output><span class="unit">mm</span></div>
+      </label>
+      <div class="derived" id="section-derived"></div>
+    </section>
+
+    <section>
+      <h2>Generator og drivlinje</h2>
+      <label>Gearforhold <span class="hint">generator : rotor</span>
+        <div class="row"><input type="range" id="gear_ratio" min="1" max="6" step="0.1">
+        <output id="gear_ratio_v"></output></div>
+      </label>
+      <label>Belastning
+        <div class="row"><input type="range" id="load_ohm" min="2" max="50" step="0.5">
+        <output id="load_ohm_v"></output><span class="unit">Ω</span></div>
+      </label>
+      <details>
+        <summary>Generatorkonstanter</summary>
+        <label>Tomgangsspænding <span class="hint">V pr. 1000 o/min</span>
+          <input type="number" id="ke" step="0.01"></label>
+        <label>Spændingsfald i ensretter <span class="hint">V</span>
+          <input type="number" id="v_drop" step="0.01"></label>
+        <label>Indre modstand <span class="hint">Ω</span>
+          <input type="number" id="r0" step="0.01"></label>
+        <label>Modstand pr. 1000 o/min <span class="hint">Ω</span>
+          <input type="number" id="r1" step="0.01"></label>
+        <label>Friktion ved start <span class="hint">Nm</span>
+          <input type="number" id="friction0" step="0.001"></label>
+        <label>Friktion pr. 1000 o/min <span class="hint">Nm</span>
+          <input type="number" id="friction1" step="0.001"></label>
+        <label>Største strøm <span class="hint">A</span>
+          <input type="number" id="max_current" step="0.1"></label>
+        <label>Gearets virkningsgrad <span class="hint">0–1</span>
+          <input type="number" id="gear_efficiency" step="0.01" min="0.5" max="1"></label>
+        <p class="warn">Målt på dynamometeret 7. okt. 2026 ved 0–1 A. Friktionen er
+          kun kendt groft — den afgør, hvor svag vind møllen kan starte i.</p>
+      </details>
+    </section>
+
+    <section>
+      <h2>Beregning</h2>
+      <label>Sektioner <span class="hint">langs bladet</span>
+        <div class="row"><input type="range" id="sections" min="8" max="60" step="2">
+        <output id="sections_v"></output></div>
+      </label>
+      <label>Overflade og luft
+        <select id="flow"></select>
+      </label>
+      <button id="btn-convergence" class="ghost">Tjek om resultatet er konvergeret</button>
+    </section>
+  </aside>
+
+  <div id="results">
+
+    <article class="card">
+      <h2>Bladets form</h2>
+      <p class="note">Opdateres med det samme, når du flytter en skyder.</p>
+      <div class="charts-2">
+        <canvas id="chart-chord" height="220"></canvas>
+        <canvas id="chart-twist" height="220"></canvas>
+      </div>
+      <div id="blade-table-wrap"></div>
+    </article>
+
+    <article class="card" id="card-performance">
+      <h2>Rotoren alene</h2>
+      <p class="note">Hvad bladene kan trække ud af vinden, hvis rotoren får lov at køre med sit bedste omdrejningstal. Tryk <strong>Beregn ydelse</strong> for at opdatere.</p>
+      <div class="charts-2">
+        <canvas id="chart-cp" height="220"></canvas>
+        <canvas id="chart-power" height="220"></canvas>
+      </div>
+      <div id="perf-table"></div>
+    </article>
+
+    <article class="card" id="card-generator">
+      <h2>Med generator og belastning</h2>
+      <p class="note">Hvor møllen faktisk lander: der hvor rotorens moment er lig med det, gear, generator og belastning kræver.</p>
+      <div id="gen-summary"></div>
+      <canvas id="chart-torque" height="260"></canvas>
+      <div id="gen-table"></div>
+    </article>
+
+    <article class="card" id="card-structure">
+      <h2>Styrke og sikkerhed</h2>
+      <div id="structure-out"></div>
+    </article>
+
+    <article class="card" id="card-convergence" hidden>
+      <h2>Konvergens</h2>
+      <p class="note">Resultatet er først troværdigt, når det holder op med at ændre sig ved flere sektioner.</p>
+      <div id="convergence-out"></div>
+    </article>
+
+    <article class="card" id="card-ai" hidden>
+      <h2>AI-assistent</h2>
+      <div class="ai-input">
+        <input type="text" id="ai-question" placeholder="Spørg om designet — fx &quot;hvordan får jeg den til at starte i svagere vind?&quot;">
+        <button id="btn-ai-send">Spørg</button>
+      </div>
+      <div id="ai-answer"></div>
+    </article>
+
+  </div>
+</main>
+
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

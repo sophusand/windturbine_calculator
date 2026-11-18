@@ -1,0 +1,199 @@
+/* Minimal canvas line chart -- no external libraries, so the app works offline. */
+
+const CHART_COLORS = ['#2f6f4e', '#c2612f', '#33405c', '#8a2f6f', '#2f7f8f'];
+
+function niceStep(range, targetTicks) {
+  const raw = range / Math.max(targetTicks, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  const norm = raw / mag;
+  const step = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+  return step * mag;
+}
+
+/* Look up a numeric key in an object whose keys came from JSON, where 4.0
+   serialises as "4.0" but JS property access would look for "4". */
+function byNumericKey(obj, value) {
+  if (!obj) return undefined;
+  if (obj[value] !== undefined) return obj[value];
+  const hit = Object.keys(obj).find(k => Math.abs(parseFloat(k) - value) < 1e-9);
+  return hit === undefined ? undefined : obj[hit];
+}
+
+function fmtNum(v) {
+  const a = Math.abs(v);
+  if (a === 0) return '0';
+  if (a >= 1000) return v.toFixed(0);
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 10) return v.toFixed(1);
+  if (a >= 1) return v.toFixed(a < 3 ? 2 : 1);
+  // Two decimals when that is exact (0.50), three only when needed (0.025):
+  // a five-character label runs into the axis title.
+  if (a >= 0.01) return Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? v.toFixed(2) : v.toFixed(3);
+  return v.toExponential(1);
+}
+
+/**
+ * drawChart(canvas, {
+ *   series: [{ label, points: [[x,y],...], color?, dashed?, markers? }],
+ *   xLabel, yLabel, yZero (bool), bands: [{from,to,label}]
+ * })
+ */
+function drawChart(canvas, opts) {
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 400;
+  // Remember the intended CSS height: setting canvas.height writes the
+  // attribute, so reading it back after a draw returns the device-pixel value
+  // and the canvas would double in size on every redraw.
+  if (!canvas.dataset.cssHeight) {
+    canvas.dataset.cssHeight = canvas.getAttribute('height') || '220';
+  }
+  const cssH = parseInt(canvas.dataset.cssHeight, 10);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.height = cssH + 'px';
+  canvas.style.width = '100%';
+
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const series = (opts.series || []).filter(s => s.points && s.points.length);
+  const padL = 58, padR = 12, padT = opts.title ? 24 : 12;
+  const padB = 42 + (series.length > 1 ? 16 : 0);
+  const W = cssW - padL - padR;
+  const H = cssH - padT - padB;
+
+  if (!series.length || W <= 0 || H <= 0) {
+    ctx.fillStyle = '#99a';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(opts.empty || 'Ingen data', cssW / 2, cssH / 2);
+    return;
+  }
+
+  let xs = [], ys = [];
+  series.forEach(s => s.points.forEach(p => {
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) { xs.push(p[0]); ys.push(p[1]); }
+  }));
+  if (!xs.length) return;
+
+  let xMin = Math.min(...xs), xMax = Math.max(...xs);
+  let yMin = Math.min(...ys), yMax = Math.max(...ys);
+  if (opts.yZero) yMin = Math.min(0, yMin);
+  if (xMax === xMin) { xMax = xMin + 1; }
+  if (yMax === yMin) { yMax = yMin + (Math.abs(yMin) || 1) * 0.1; }
+  const yPad = (yMax - yMin) * 0.08;
+  yMin -= yPad; yMax += yPad;
+  if (opts.yZero && yMin > 0) yMin = 0;
+
+  const X = v => padL + (v - xMin) / (xMax - xMin) * W;
+  const Y = v => padT + H - (v - yMin) / (yMax - yMin) * H;
+
+  // shaded bands (e.g. the generator's efficiency sweet spot)
+  (opts.bands || []).forEach(b => {
+    ctx.fillStyle = b.color || 'rgba(47,111,78,0.08)';
+    const x0 = X(Math.max(b.from, xMin)), x1 = X(Math.min(b.to, xMax));
+    ctx.fillRect(x0, padT, Math.max(x1 - x0, 0), H);
+  });
+
+  // grid + ticks
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.strokeStyle = '#e8ebee';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#7a828c';
+
+  const yStep = niceStep(yMax - yMin, 5);
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let v = Math.ceil(yMin / yStep) * yStep; v <= yMax; v += yStep) {
+    const y = Math.round(Y(v)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + W, y); ctx.stroke();
+    ctx.fillText(fmtNum(v), padL - 8, y);
+  }
+
+  const xStep = niceStep(xMax - xMin, 6);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let v = Math.ceil(xMin / xStep) * xStep; v <= xMax; v += xStep) {
+    const x = Math.round(X(v)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + H); ctx.stroke();
+    ctx.fillText(fmtNum(v), x, padT + H + 6);
+  }
+
+  // axes
+  ctx.strokeStyle = '#c3c9d0';
+  ctx.beginPath();
+  ctx.moveTo(padL + 0.5, padT); ctx.lineTo(padL + 0.5, padT + H + 0.5);
+  ctx.lineTo(padL + W, padT + H + 0.5); ctx.stroke();
+
+  // series
+  series.forEach((s, i) => {
+    const color = s.color || CHART_COLORS[i % CHART_COLORS.length];
+    const pts = s.points.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    // pointsOnly: loose points that do not form a curve (e.g. the operating
+    // points), so connecting them would invent a relationship that is not there.
+    if (!s.pointsOnly) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(s.dashed ? [5, 4] : []);
+      ctx.beginPath();
+      pts.forEach((p, j) => j ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (s.markers !== false) {
+      const r = s.markerRadius || 2.5;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      pts.forEach(p => {
+        ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), r, 0, Math.PI * 2); ctx.fill();
+        if (s.pointsOnly) ctx.stroke();
+      });
+    }
+  });
+
+  // labels
+  ctx.fillStyle = '#5b636d';
+  ctx.font = '12px system-ui, sans-serif';
+  if (opts.xLabel) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText(opts.xLabel, padL + W / 2, cssH - (series.length > 1 ? 20 : 4));
+  }
+  if (opts.yLabel) {
+    ctx.save();
+    ctx.translate(8, padT + H / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(opts.yLabel, 0, 0);
+    ctx.restore();
+  }
+  if (opts.title) {
+    ctx.fillStyle = '#1a1d21';
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(opts.title, padL, 2);
+  }
+
+  // legend
+  if (series.length > 1) {
+    let lx = padL;
+    const ly = cssH - 12;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    series.forEach((s, i) => {
+      const color = s.color || CHART_COLORS[i % CHART_COLORS.length];
+      ctx.fillStyle = color;
+      if (s.pointsOnly) {
+        ctx.beginPath();
+        ctx.arc(lx + 7, ly - 3, s.markerRadius || 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(lx, ly - 4, 14, 3);
+      }
+      lx += 18;
+      ctx.fillStyle = '#5b636d';
+      const label = s.label || `serie ${i + 1}`;
+      ctx.fillText(label, lx, ly - 2);
+      lx += ctx.measureText(label).width + 16;
+    });
+  }
+}

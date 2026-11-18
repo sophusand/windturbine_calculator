@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""
+Vindmølle Designer -- local web app.
+
+Run:  python3 server.py      (then open http://localhost:8765)
+
+Uses only the standard library plus numpy and scipy, so there is nothing
+extra to install.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import traceback
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import numpy as np  # noqa: E402
+
+from core import airfoil, analysis, export, polars  # noqa: E402
+from core.design import Design, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
+from core.generator import Generator, Drivetrain  # noqa: E402
+
+PORT = int(os.environ.get("PORT", "8765"))
+
+# Background jobs: an analysis takes a few seconds and the AI assistant up to a
+# few minutes, so both run off-thread and the page polls for progress.
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+
+
+def new_job():
+    jid = uuid.uuid4().hex[:12]
+    with JOBS_LOCK:
+        JOBS[jid] = {"state": "running", "progress": 0.0, "message": "starter...",
+                     "result": None, "error": None}
+    return jid
+
+
+def set_progress(jid, frac, msg=""):
+    with JOBS_LOCK:
+        if jid in JOBS:
+            JOBS[jid]["progress"] = float(frac)
+            JOBS[jid]["message"] = msg
+
+
+def finish_job(jid, result=None, error=None):
+    with JOBS_LOCK:
+        if jid in JOBS:
+            JOBS[jid]["state"] = "error" if error else "done"
+            JOBS[jid]["result"] = result
+            JOBS[jid]["error"] = error
+            JOBS[jid]["progress"] = 1.0
+
+
+def run_in_background(fn):
+    jid = new_job()
+
+    def wrapper():
+        try:
+            finish_job(jid, result=fn(lambda f, m="": set_progress(jid, f, m)))
+        except Exception:
+            finish_job(jid, error=traceback.format_exc(limit=3))
+
+    threading.Thread(target=wrapper, daemon=True).start()
+    return jid
+
+
+# ---------------------------------------------------------------- compute jobs
+
+def job_analyse(payload):
+    design = Design.from_dict(payload.get("design"))
+    gen = Generator.from_dict(payload.get("generator"))
+    drive = Drivetrain.from_dict(payload.get("drivetrain"))
+    return run_in_background(lambda progress: analysis.analyse(design, gen, drive, progress))
+
+
+def job_convergence(payload):
+    design = Design.from_dict(payload.get("design"))
+    v = float(payload.get("wind_speed", 6.0))
+    counts = [int(c) for c in (payload.get("sections") or [8, 12, 16, 24, 32, 48])]
+    return run_in_background(
+        lambda progress: {"rows": analysis.mesh_convergence(design, v, counts, progress)})
+
+
+# ------------------------------------------------------------------ AI assist
+
+def find_claude():
+    """Locate the Claude Code CLI.
+
+    Double-clicking start.command does not always give the same PATH as the
+    user's terminal, so fall back to the usual install locations.
+    """
+    found = shutil.which("claude")
+    if found:
+        return found
+    for cand in (os.path.expanduser("~/.local/bin/claude"),
+                 os.path.expanduser("~/.claude/local/claude"),
+                 "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _rounded(obj):
+    """Four significant figures is plenty for the assistant, and it keeps the
+    whole context inside the prompt instead of being cut off mid-number."""
+    if isinstance(obj, bool) or obj is None:
+        return obj
+    if isinstance(obj, (float, np.floating)):
+        return float(f"{float(obj):.4g}")
+    if isinstance(obj, dict):
+        return {k: _rounded(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_rounded(v) for v in obj]
+    return obj
+
+
+def job_ai(payload):
+    """Hand the current design to Claude Code and return its answer.
+
+    Runs `claude -p` (headless mode) as a subprocess, so it uses whatever
+    Claude Code login is already set up on this machine.
+    """
+    question = (payload.get("question") or "").strip()
+    context = payload.get("context") or {}
+
+    def run(progress):
+        progress(0.1, "spørger Claude...")
+        prompt = (
+            "Du er assistent i et skole-vindmølleprojekt. Svar kort og konkret på dansk.\n"
+            "Her er det aktuelle design og de beregnede resultater som JSON. Enhederne "
+            "er SI: m, m/s, o/min, Nm, W, A, V, ohm. 'rotor' er rotoren alene ved sit "
+            "bedste omdrejningstal, 'operating' er arbejdspunkterne med gear, generator "
+            "og belastning, og 'start.wind' er den svageste vind, møllen selv starter i.\n\n"
+            + json.dumps(_rounded(context), ensure_ascii=False, default=_plain)[:24000]
+            + "\n\nSpørgsmål: " + (question or
+               "Vurder designet. Hvad er den vigtigste ting at forbedre, og hvorfor?")
+        )
+        exe = find_claude()
+        if not exe:
+            raise RuntimeError(
+                "Claude Code (kommandoen 'claude') blev ikke fundet. "
+                "Installer den fra claude.com/claude-code, eller lad være med "
+                "at bruge AI-assistenten.")
+        try:
+            proc = subprocess.run(
+                [exe, "-p", prompt],
+                capture_output=True, text=True, timeout=240,
+                cwd=HERE,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Claude svarede ikke inden for 4 minutter.")
+        progress(0.95, "modtager svar...")
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or "ukendt fejl").strip()[:500])
+        return {"answer": proc.stdout.strip()}
+
+    return run_in_background(run)
+
+
+# -------------------------------------------------------------------- geometry
+
+def geometry(design):
+    """Blade shape for the live preview, plus how the section at 75 % radius
+    behaves around the chosen design angle -- which is what tells you whether
+    that angle is a sensible choice."""
+    st = stations(design, 25)
+    thick = [thickness_ratio(design, s, c) for s, c in zip(st["shape"], st["chord"])]
+    pol = polars.load(design.family, design.flow)
+    r75 = 0.75 * design.tip_radius
+    i = int(np.argmin(np.abs(st["r"] - r75)))
+    shape, re = float(st["shape"][i]), float(st["reynolds"][i])
+    glide = pol.best_glide(shape, re)
+    cl, cd = pol.lookup(pol.section(shape), design.design_alpha, re)
+    return {"radius": st["r"].tolist(), "chord": st["chord"].tolist(),
+            "twist": st["twist"].tolist(), "thickness": thick,
+            "reynolds": st["reynolds"].tolist(),
+            "cl_ref": st["cl_ref"], "design_wind": DESIGN_WIND,
+            "section": {"reynolds": re, "cl": cl, "glide": cl / cd,
+                        "alpha_best": glide["alpha"], "glide_best": glide["glide"],
+                        "alpha_stall": glide["alpha_stall"]},
+            "tip_radius": design.tip_radius, "swept_area": design.swept_area}
+
+
+# --------------------------------------------------------------------- routing
+
+def handle_api(path, payload):
+    if path == "/api/options":
+        return {"families": [dict(v, key=k) for k, v in airfoil.FAMILIES.items()],
+                "flows": polars.FLOWS,
+                "defaults": {"design": Design().to_dict(),
+                             "generator": Generator().to_dict(),
+                             "drivetrain": Drivetrain().to_dict()}}
+
+    if path == "/api/geometry":
+        return geometry(Design.from_dict(payload.get("design")))
+
+    if path == "/api/analyse":
+        return {"job": job_analyse(payload)}
+
+    if path == "/api/convergence":
+        return {"job": job_convergence(payload)}
+
+    if path == "/api/ai":
+        return {"job": job_ai(payload)}
+
+    if path == "/api/export":
+        design = Design.from_dict(payload.get("design"))
+        name = payload.get("name") or "vinge"
+        n = int(payload.get("stations", 25))
+        p, nsec, npts = export.export_blade(design, name, n_stations=n)
+        return {"path": p, "sections": nsec, "points": npts}
+
+    if path.startswith("/api/job/"):
+        jid = path.rsplit("/", 1)[-1]
+        with JOBS_LOCK:
+            job = JOBS.get(jid)
+        if not job:
+            return {"error": "ukendt job"}
+        return job
+
+    return {"error": f"ukendt endpoint: {path}"}
+
+
+def _plain(obj):
+    """numpy values the json module does not know how to write."""
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    if isinstance(obj, np.generic):
+        return obj.item()
+    raise TypeError(f"kan ikke skrives som JSON: {type(obj).__name__}")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # keep the console quiet
+
+    def _send(self, code, body, content_type="application/json; charset=utf-8"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False, default=_plain).encode("utf-8")
+        elif isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path.startswith("/api/"):
+            try:
+                self._send(200, handle_api(path, {}))
+            except Exception:
+                self._send(500, {"error": traceback.format_exc(limit=3)})
+            return
+
+        rel = "index.html" if path in ("/", "") else path.lstrip("/")
+        full = os.path.normpath(os.path.join(HERE, "web", rel))
+        if not full.startswith(os.path.join(HERE, "web")) or not os.path.isfile(full):
+            self._send(404, "ikke fundet", "text/plain; charset=utf-8")
+            return
+        ctype = {".html": "text/html; charset=utf-8",
+                 ".js": "text/javascript; charset=utf-8",
+                 ".css": "text/css; charset=utf-8"}.get(os.path.splitext(full)[1],
+                                                        "application/octet-stream")
+        with open(full, "rb") as f:
+            self._send(200, f.read(), ctype)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self._send(400, {"error": "ugyldig JSON"})
+            return
+        try:
+            self._send(200, handle_api(path, payload))
+        except Exception:
+            self._send(500, {"error": traceback.format_exc(limit=3)})
+
+
+def main():
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    url = f"http://localhost:{PORT}"
+    print("=" * 54)
+    print("  Vindmølle Designer kører")
+    print(f"  Åbn:  {url}")
+    print("  Stop: Ctrl+C")
+    print("=" * 54)
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nLukket.")
+
+
+if __name__ == "__main__":
+    main()

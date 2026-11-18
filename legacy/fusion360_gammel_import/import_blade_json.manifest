@@ -1,0 +1,10 @@
+{
+	"autodeskProduct":	"Fusion360",
+	"type":	"script",
+	"author":	"Python-BEM design pipeline",
+	"description":	{
+		"":	"Import a single combined blade+airfoil .json file and build a solid blade via sweep. No options -- just select a file."
+	},
+	"supportedOS":	"windows|mac",
+	"editEnabled":	true
+}
