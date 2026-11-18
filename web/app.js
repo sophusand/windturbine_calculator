@@ -19,6 +19,7 @@ let defaults = null;
 let lastAnalysis = null;
 let lastEnergy = null;
 let lastTuning = null;
+let lastBody = null;      // what the shown analysis was computed with
 let busy = false;
 let geomTimer = null;
 let energyTimer = null;
@@ -178,12 +179,29 @@ async function refreshGeometry() {
 
 /* ------------------------------------------------------------------- results */
 
+/* One colour per wind speed, so the reference's dashed curve for a wind has
+   the same colour as the solid one. */
+function windColors(...charts) {
+  const winds = [...new Set(charts.flatMap(c => Object.keys(c || {})))].sort((a, b) => +a - +b);
+  return Object.fromEntries(winds.map((v, i) => [v, CHART_COLORS[i % CHART_COLORS.length]]));
+}
+
+/* The reference's curves: dashed, without markers, and one legend entry for all of them. */
+function refSeries(list) {
+  return list.filter(s => s.points.length).map((s, i) => Object.assign(
+    { dashed: true, markers: false },
+    i ? { legend: false } : { label: 'reference (stiplet)', legendColor: REF_INK }, s));
+}
+
 function renderRotor(result) {
   const cp = result.chart.cp;
+  const refCp = reference ? reference.result.chart.cp : null;
+  const color = windColors(cp, refCp);
+  const byWind = c => Object.keys(c).sort((a, b) => +a - +b);
   drawChart($('chart-cp'), {
     title: 'Virkningsgrad mod spidshastighedsforhold',
-    series: Object.keys(cp).sort((a, b) => +a - +b)
-      .map(v => ({ label: `${v} m/s`, points: cp[v], markers: false })),
+    series: byWind(cp).map(v => ({ label: `${v} m/s`, points: cp[v], markers: false, color: color[v] }))
+      .concat(refCp ? refSeries(byWind(refCp).map(v => ({ points: refCp[v], color: color[v] }))) : []),
     xLabel: 'TSR', yLabel: 'Cp', yZero: true,
   });
 
@@ -201,16 +219,18 @@ function renderRotor(result) {
 
 /* Also redrawn when the measurements change, which needs no new analysis. */
 function drawPowerChart(result) {
-  const shown = result.rotor.filter(r => r.wind <= 8);
-  const out = result.operating.filter(o => o.ok && o.wind <= 8);
+  const rotorPts = r => r.rotor.filter(o => o.wind <= 8).map(o => [o.wind, o.power_max]);
+  const elecPts = r => r.operating.filter(o => o.ok && o.wind <= 8).map(o => [o.wind, o.power]);
+  const ref = reference ? reference.result : null;
   drawChart($('chart-power'), {
     title: 'Effekt',
     series: [
-      { label: 'rotoren kan give', points: shown.map(r => [r.wind, r.power_max]) },
-      { label: 'elektrisk ud', points: out.map(o => [o.wind, o.power]), color: '#c2612f' },
+      { label: 'rotoren kan give', points: rotorPts(result), color: CHART_COLORS[0] },
+      { label: 'elektrisk ud', points: elecPts(result), color: '#c2612f' },
       { label: 'målt', points: measurements.map(m => [m.wind, m.power]), color: MEASURED_COLOR,
         pointsOnly: true, markerRadius: 4.5 },
-    ],
+    ].concat(ref ? refSeries([{ points: rotorPts(ref), color: CHART_COLORS[0] },
+                              { points: elecPts(ref), color: '#c2612f' }]) : []),
     xLabel: 'vindhastighed (m/s)', yLabel: 'effekt (W)', yZero: true,
   });
 }
@@ -227,13 +247,27 @@ function interpAt(curve, x) {
 
 function renderTorque(result) {
   const curves = result.chart.torque;
+  const ref = reference ? reference.result.chart : null;
+  const color = windColors(curves, ref && ref.torque);
   const speeds = Object.keys(curves).sort((a, b) => +a - +b);
-  const xMax = Math.max(...result.chart.load_line.map(p => p[0]));
+  // out to where the faster of the two runs free, so neither is cut short
+  const xMax = Math.max(...result.chart.load_line.map(p => p[0]),
+                        ...(ref ? ref.load_line.map(p => p[0]) : []));
   const series = speeds.map(v => ({
-    label: `${v} m/s`, points: curves[v].filter(p => p[0] <= xMax), markers: false,
+    label: `${v} m/s`, points: curves[v].filter(p => p[0] <= xMax), markers: false, color: color[v],
   }));
   series.push({ label: 'gear + generator + belastning', points: result.chart.load_line,
                 color: '#7a828c', dashed: true, markers: false });
+  if (ref) {
+    const refSpeeds = Object.keys(ref.torque).sort((a, b) => +a - +b);
+    series.push(...refSeries(refSpeeds.map(v => (
+      { points: ref.torque[v].filter(p => p[0] <= xMax), color: color[v] }))));
+    // the reference's own gear and load, dotted, so it is not taken for this one's
+    if (!sameCurve(ref.load_line, result.chart.load_line)) {
+      series.push({ points: ref.load_line, color: '#a3aab3', dashed: [2, 3], markers: false,
+                    legend: false });
+    }
+  }
   // mark where each wind speed settles
   const pts = result.operating
     .filter(o => o.ok && byNumericKey(curves, o.wind))
@@ -334,6 +368,7 @@ async function updateEnergy() {
   }
   lastEnergy = e;
   renderEnergy(e, lastAnalysis);
+  if (reference) renderReference();
 }
 
 function renderEnergy(e, result) {
@@ -926,7 +961,9 @@ async function loadDesignList(select) {
     if (res.error) throw new Error(res.error);
   } catch (e) {
     list.innerHTML = '<option value="">Kunne ikke læse designs/</option>';
+    $('ref-list').innerHTML = list.innerHTML;
     updateOpenButton();
+    updateRefControls();
     return;
   }
   const opt = (source, d) =>
@@ -944,6 +981,14 @@ async function loadDesignList(select) {
   list.innerHTML = html;
   if (select && [...list.options].some(o => o.value === select)) list.value = select;
   updateOpenButton();
+
+  // a reference needs generator and load, so exported blades are not offered
+  const refList = $('ref-list'), keep = refList.value;
+  refList.innerHTML = `<option value="">${res.designs.length ? 'Vælg et gemt design...'
+                                                              : 'Ingen gemte designs endnu'}</option>` +
+    res.designs.map(d => `<option value="${esc(d.name)}" title="${esc(runDate(d.saved))}">${esc(d.name)}</option>`).join('');
+  if ([...refList.options].some(o => o.value === keep)) refList.value = keep;
+  updateRefControls();
 }
 
 async function saveDesign() {
@@ -1011,6 +1056,236 @@ function resetToDefaults() {
   if (lastAnalysis) compute();
 }
 
+/* ------------------------------------------------ compare with a reference */
+
+const REF_KEY = 'vindmoelle-designer.reference';
+const REF_VERSION = 1;
+const REF_INK = '#1a1d21';     // legend sample for the dashed reference curves
+const REF_CURRENT_WIND = 9;    // highest current: with the load on, up to this wind (as in the search)
+let reference = null;          // {v, name, set, from, state, result}
+let refEnergy = null;
+let refEnergySeq = 0;
+
+const sameCurve = (a, b) => a.length === b.length &&
+  a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-9 && Math.abs(p[1] - b[i][1]) < 1e-9);
+
+/* A time stamp in local time, in the form runDate() reads (the server writes
+   the saved designs' the same way). */
+function localStamp() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+}
+
+/* Only what the charts and the comparison need, so it fits easily in localStorage. */
+function slimResult(r) {
+  return {
+    rotor: r.rotor.map(o => ({ wind: o.wind, power_max: o.power_max })),
+    operating: r.operating.map(o => o.ok
+      ? { wind: o.wind, ok: true, power: o.power, current: o.current, tip_speed: o.tip_speed }
+      : { wind: o.wind, ok: false }),
+    start: r.start, power_curve: r.power_curve, limits: r.limits,
+    chart: { cp: r.chart.cp, torque: r.chart.torque, load_line: r.chart.load_line },
+  };
+}
+
+/* A stored reference from an older or broken save is ignored, not half used. */
+function validReference(x) {
+  const r = x && x.result;
+  return !!(x && x.v === REF_VERSION && typeof x.name === 'string' && x.state && r &&
+            Array.isArray(r.rotor) && Array.isArray(r.operating) && Array.isArray(r.power_curve) &&
+            r.start && r.limits && r.chart && r.chart.cp && r.chart.torque && Array.isArray(r.chart.load_line));
+}
+
+function saveReference() {
+  try {
+    if (reference) localStorage.setItem(REF_KEY, JSON.stringify(reference));
+    else localStorage.removeItem(REF_KEY);
+  } catch (e) { /* storage blocked: the reference lasts until the page closes */ }
+}
+
+function loadReference() {
+  try {
+    const x = JSON.parse(localStorage.getItem(REF_KEY));
+    return validReference(x) ? x : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* The numbers in the comparison table. Power with the load on, 0 where there
+   is no working point; current and tip speed as in the search for gear and load. */
+function keyNumbers(result) {
+  const at = v => result.operating.find(o => o.wind === v && o.ok);
+  const loaded = result.operating.filter(o => o.ok && o.wind <= REF_CURRENT_WIND);
+  return {
+    power: Object.fromEntries([4, 6, 8].map(v => [v, at(v) ? at(v).power : 0])),
+    start: result.start.wind,
+    max_current: loaded.length ? Math.max(...loaded.map(o => o.current)) : null,
+    tip8: at(8) ? at(8).tip_speed : null,
+  };
+}
+
+function describeState(st) {
+  const d = st.design, dt = st.drivetrain;
+  const fam = options.families.find(f => f.key === d.family);
+  // "NACA 44xx (anbefalet til små blade)": the advice would be a bracket inside a bracket
+  const family = fam ? fam.label.replace(/\s*\(.*\)\s*$/, '') : d.family;
+  return `blad ${(d.blade_length * 100).toFixed(0)} cm, TSR ${d.design_tsr.toFixed(1)}, ` +
+         `${family}, gear ${dt.gear_ratio.toFixed(2)}, ${dt.load_ohm.toFixed(1)} Ω`;
+}
+
+function setReference(name, body, result, from) {
+  reference = { v: REF_VERSION, name, set: localStamp(), from,
+                state: { design: body.design, generator: body.generator, drivetrain: body.drivetrain },
+                result: slimResult(result) };
+  refEnergy = null;
+  saveReference();
+  redrawWithReference();
+  updateRefEnergy();
+}
+
+/* "Sæt som reference": the design as it was analysed, not as the sliders may
+   have been moved since. */
+function pinCurrent() {
+  if (!lastAnalysis || !lastBody || busy) return;
+  // the card describes the blade and gear anyway, so no made-up name is needed
+  setReference($('design-name').value.trim() || 'uden navn', lastBody, lastAnalysis, 'shown');
+}
+
+/* A saved design has no results in its file, so it is analysed first. */
+async function pinSaved() {
+  const name = $('ref-list').value;
+  if (!name || busy) return;
+  setBusy(true);
+  showProgress(true, `Beregner referencen "${name}"...`);
+  try {
+    const s = await api('/api/designs/open', { name, source: 'design' });
+    if (s.error) throw new Error(s.error);
+    const body = { design: s.design, generator: s.generator, drivetrain: s.drivetrain };
+    const result = await runJob('/api/analyse', body, onProgress);
+    setReference(s.name, body, result, 'saved');
+    $('ref-list').value = '';
+  } catch (e) {
+    alert('Kunne ikke bruge designet som reference:\n\n' + e.message);
+  } finally {
+    setBusy(false);
+    showProgress(false);
+  }
+}
+
+function clearReference() {
+  reference = null;
+  refEnergy = null;
+  saveReference();
+  redrawWithReference();
+}
+
+function redrawWithReference() {
+  if (lastAnalysis) {
+    renderRotor(lastAnalysis);
+    renderTorque(lastAnalysis);
+  }
+  renderReference();
+}
+
+/* The reference's year at the mean wind on the slider now, so both columns
+   are for the same site. */
+async function updateRefEnergy() {
+  const seq = ++refEnergySeq;
+  if (!reference) return;
+  let e;
+  try {
+    e = await api('/api/energy', { power_curve: reference.result.power_curve,
+                                   mean_wind: +$('mean_wind').value });
+  } catch (err) {
+    e = { error: err.message };
+  }
+  if (seq !== refEnergySeq || !reference) return;
+  refEnergy = e.error ? null : e;
+  renderReference();
+}
+
+function updateRefControls() {
+  $('btn-ref-set').disabled = busy || !lastAnalysis;
+  $('btn-ref-open').disabled = busy || !$('ref-list').value;
+  $('btn-ref-clear').hidden = !reference;
+  $('btn-ref-clear').disabled = busy;
+  $('ref-status').innerHTML = reference
+    ? `Reference: <b>${esc(reference.name)}</b>, sat ${runDate(reference.set)}.`
+    : lastAnalysis ? '' : 'Tryk <strong>Beregn ydelse</strong> først.';
+}
+
+function renderReference() {
+  updateRefControls();
+  const card = $('card-reference');
+  card.hidden = !reference;
+  if (!reference) return;
+
+  const ref = keyNumbers(reference.result);
+  const now = lastAnalysis ? keyNumbers(lastAnalysis) : null;
+  const mw = +$('mean_wind').value;
+  // only an energy result for the wind on the slider; a stale one shows as —
+  const kwhAt = e => e && Math.abs(e.mean_wind - mw) < 1e-9 ? e.kwh_year : null;
+  ref.kwh = kwhAt(refEnergy);
+  if (now) now.kwh = kwhAt(lastEnergy);
+  const tipLimit = reference.result.limits.tip_speed;
+  const refGen = reference.state.generator;
+  const nowGen = lastBody ? lastBody.generator : null;
+
+  // better: +1 when more is better, -1 when less is; 0 leaves the difference uncoloured
+  const rows = [
+    ...[4, 6, 8].map(v => ({ label: `Effekt ved ${v} m/s`, unit: 'W', get: n => n.power[v], dec: 1, better: 1 })),
+    { label: 'Starter selv fra', unit: 'm/s', get: n => n.start, dec: 1, better: -1 },
+    { label: `Energi pr. år ved ${mw.toFixed(1)} m/s`, unit: 'kWh', get: n => n.kwh,
+      dec: Math.min(ref.kwh ?? 99, now && now.kwh !== null ? now.kwh : 99) < 10 ? 1 : 0, better: 1 },
+    { label: `Største strøm op til ${REF_CURRENT_WIND} m/s`, unit: 'A', get: n => n.max_current, dec: 2,
+      better: 0, over: (v, gen) => gen && v > gen.max_current },
+    { label: 'Spidshastighed ved 8 m/s', unit: 'm/s', get: n => n.tip8, dec: 0,
+      better: 0, over: v => v > tipLimit },
+  ];
+  const cell = (row, n, gen) => {
+    const v = n ? row.get(n) : null;
+    const bad = v !== null && v !== undefined && row.over && row.over(v, gen);
+    return `<td class="${bad ? 'bad' : ''}">${fix(v, row.dec)}</td>`;
+  };
+  const diff = row => {
+    const a = now ? row.get(now) : null, b = row.get(ref);
+    if (a === null || a === undefined || b === null || b === undefined || !(Math.abs(b) > 1e-9)) {
+      return '<td class="diff">—</td>';
+    }
+    const d = (a - b) / Math.abs(b) * 100;
+    const shown = Math.abs(d) < 10 ? d.toFixed(1) : d.toFixed(0);
+    const cls = Math.abs(d) < 0.5 || !row.better ? '' : row.better * d > 0 ? 'good' : 'bad';
+    return `<td class="diff ${cls}">${+shown > 0 ? '+' : ''}${shown === '-0.0' ? '0.0' : shown} %</td>`;
+  };
+  const body = rows.map(row =>
+    `<tr><td>${row.label} <span class="hint">(${row.unit})</span></td>` +
+    `${cell(row, now, nowGen)}${cell(row, ref, refGen)}${diff(row)}</tr>`).join('');
+
+  $('ref-note').innerHTML =
+    `Referencen er <b>${esc(reference.name)}</b> (${esc(describeState(reference.state))}), ` +
+    `${reference.from === 'saved' ? 'regnet ud fra det gemte design' : 'sat'} ${runDate(reference.set)}. ` +
+    `Dens kurver er stiplede i graferne for virkningsgrad, effekt og moment` +
+    (lastAnalysis && !sameCurve(reference.result.chart.load_line, lastAnalysis.chart.load_line)
+      ? `; i momentgrafen er dens gear og belastning den prikkede grå linje.` : '.');
+
+  let html = now ? '' : `<p class="placeholder">Tryk <strong>Beregn ydelse</strong> for at ` +
+                        `sammenligne det nuværende design med referencen.</p>`;
+  html +=
+    `<div class="table-scroll"><table class="ref-table"><thead><tr><th></th><th>Nu</th>` +
+    `<th>Reference</th><th>Forskel</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  html += `<p class="note" style="margin-top:12px">Forskellen er "nu" i forhold til referencen. ` +
+          `Effekt og energi er elektrisk, med hver sit gear og belastning. Strøm og ` +
+          `spidshastighed er med belastningen tilsluttet; rødt er over generatorens største ` +
+          `strøm eller ${tipLimit.toFixed(0)} m/s i spidsen. Energi pr. år er for begge regnet ` +
+          `ved gennemsnitsvinden på skyderen.</p>`;
+  if (nowGen && GEN_FIELDS.some(f => Math.abs((+nowGen[f]) - (+refGen[f])) > 1e-9)) {
+    html += `<p class="warn">Referencen er regnet med andre generatorkonstanter end det viste ` +
+            `resultat. En del af forskellen kommer derfra, ikke fra bladet eller gearet.</p>`;
+  }
+  $('ref-out').innerHTML = html;
+}
+
 /* -------------------------------------------------------------------- actions */
 
 /* The analysis and the search share the progress bar, and "Brug" starts an
@@ -1021,6 +1296,7 @@ function setBusy(on) {
   $('btn-tuning').disabled = on;
   $('btn-design-reset').disabled = on;
   updateOpenButton();
+  updateRefControls();
   document.querySelectorAll('#tuning-out button').forEach(b => { b.disabled = on; });
 }
 
@@ -1037,6 +1313,7 @@ async function compute() {
     const body = payload();
     const result = await runJob('/api/analyse', body, onProgress);
     lastAnalysis = result;
+    lastBody = body;
     lastDrive = body.drivetrain;
     renderRotor(result);
     renderTorque(result);
@@ -1044,6 +1321,7 @@ async function compute() {
     renderStructure(result);
     await updateEnergy();
     await updateMeasured();
+    renderReference();
   } catch (e) {
     alert('Beregningen fejlede:\n\n' + e.message);
   } finally {
@@ -1179,7 +1457,7 @@ async function init() {
   mw.addEventListener('input', () => {
     syncWind();
     clearTimeout(energyTimer);
-    energyTimer = setTimeout(updateEnergy, 80);
+    energyTimer = setTimeout(() => { updateEnergy(); updateRefEnergy(); }, 80);
   });
 
   GEN_FIELDS.forEach(f => { $(f).value = defaults.generator[f]; });
@@ -1216,6 +1494,10 @@ async function init() {
   $('btn-design-open').addEventListener('click', e => { e.preventDefault(); openDesign(); });
   $('design-list').addEventListener('change', updateOpenButton);
   $('btn-design-reset').addEventListener('click', resetToDefaults);
+  $('btn-ref-set').addEventListener('click', e => { e.preventDefault(); pinCurrent(); });
+  $('btn-ref-open').addEventListener('click', e => { e.preventDefault(); pinSaved(); });
+  $('ref-list').addEventListener('change', updateRefControls);
+  $('btn-ref-clear').addEventListener('click', e => { e.preventDefault(); clearReference(); });
   // every change to the panel is kept in this browser
   ['input', 'change'].forEach(ev => $('params').addEventListener(ev, () => {
     clearTimeout(localTimer);
@@ -1254,6 +1536,11 @@ async function init() {
     renderMeasureRows();
     $('measure-rows').querySelector('tr:last-child input').focus();
   });
+
+  // the reference from last time, shown again with the next analysis
+  reference = loadReference();
+  renderReference();
+  if (reference) updateRefEnergy();
 
   await refreshGeometry();
   await loadDesignList();

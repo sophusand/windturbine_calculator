@@ -41,6 +41,20 @@
       <p class="hint" id="design-status"></p>
       <button id="btn-design-reset" class="ghost"
         title="Sætter alle skydere og felter tilbage til appens standard">Nulstil</button>
+
+      <div class="reference">
+        <h3>Reference</h3>
+        <p class="hint">Gem et resultat at sammenligne med: når du ændrer designet og
+          regner igen, vises referencens kurver stiplet i graferne.</p>
+        <button id="btn-ref-set" class="ghost" disabled
+          title="Husker det viste design og dets resultater som reference">Sæt som reference</button>
+        <label>Eller brug et gemt design
+          <div class="row"><select id="ref-list"></select>
+          <button id="btn-ref-open" disabled title="Regner det gemte design og bruger det som reference">Brug</button></div>
+        </label>
+        <p class="hint" id="ref-status"></p>
+        <button id="btn-ref-clear" class="ghost" hidden>Fjern reference</button>
+      </div>
     </section>
 
     <section>
@@ -167,6 +181,12 @@
         <canvas id="chart-twist" height="220"></canvas>
       </div>
       <div id="blade-table-wrap"></div>
+    </article>
+
+    <article class="card" id="card-reference" hidden>
+      <h2>Sammenlignet med reference</h2>
+      <p class="note" id="ref-note"></p>
+      <div id="ref-out"></div>
     </article>
 
     <article class="card" id="card-performance">

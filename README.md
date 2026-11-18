@@ -91,6 +91,17 @@ står i en eksport. Navnet bliver filnavnet, så det må kun have bogstaver, tal
 mellemrum og `- _ . , ( ) +`. Findes navnet i forvejen, spørger appen, før den
 erstatter filen.
 
+**Sammenlign med en reference** (under "Reference" i "Design"). Regn et design,
+og tryk **Sæt som reference**. Når du derefter ændrer noget og regner igen,
+vises referencens kurver stiplet i graferne for virkningsgrad, effekt og moment,
+og kortet "Sammenlignet med reference" viser de to side om side: effekt ved 4, 6
+og 8 m/s, startvind, energi pr. år, største strøm op til 9 m/s og spidshastighed
+ved 8 m/s med belastning, med forskellen i procent. Grøn er bedre, rød er
+dårligere; strøm og spidshastighed er kun røde, hvis de er over grænsen. Du kan
+også vælge et gemt design og trykke **Brug** — så regnes det først. Energi pr.
+år regnes for begge ved gennemsnitsvinden på skyderen. Referencen huskes i
+browseren, også når siden lukkes; **Fjern reference** sletter den.
+
 **Målt på den rigtige mølle** (nederst i "Med generator og belastning").
 Sæt møllen foran en stor ventilator, eller spænd den fast på en bil, der kører
 med jævn fart på en dag uden vind (km/t divideret med 3,6 giver m/s). Mål vinden

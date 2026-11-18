@@ -34,10 +34,16 @@ function fmtNum(v) {
 
 /**
  * drawChart(canvas, {
- *   series: [{ label, points: [[x,y],...], color?, dashed?, markers?, barWidth? }],
+ *   series: [{ label, points: [[x,y],...], color?, dashed?, markers?, barWidth?,
+ *              legend?, legendColor? }],
  *   xLabel, yLabel, yZero (bool), bands: [{from,to,label}]
  * })
+ * dashed is true or a dash pattern ([2, 3] is dotted). legend: false keeps a
+ * series out of the legend, so several curves can share one entry, which then
+ * takes its colour from legendColor.
  */
+const dashOf = s => s.dashed ? (Array.isArray(s.dashed) ? s.dashed : [5, 4]) : [];
+
 function drawChart(canvas, opts) {
   const dpr = window.devicePixelRatio || 1;
   const cssW = canvas.clientWidth || 400;
@@ -58,8 +64,10 @@ function drawChart(canvas, opts) {
   ctx.clearRect(0, 0, cssW, cssH);
 
   const series = (opts.series || []).filter(s => s.points && s.points.length);
+  const inLegend = series.filter(s => s.legend !== false);
+  const legend = inLegend.length > 1;
   const padL = 58, padR = 12, padT = opts.title ? 24 : 12;
-  const padB = 42 + (series.length > 1 ? 16 : 0);
+  const padB = 42 + (legend ? 16 : 0);
   const W = cssW - padL - padR;
   const H = cssH - padT - padB;
 
@@ -147,7 +155,7 @@ function drawChart(canvas, opts) {
     if (!s.pointsOnly) {
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
-      ctx.setLineDash(s.dashed ? [5, 4] : []);
+      ctx.setLineDash(dashOf(s));
       ctx.beginPath();
       pts.forEach((p, j) => j ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
       ctx.stroke();
@@ -170,7 +178,7 @@ function drawChart(canvas, opts) {
   ctx.font = '12px system-ui, sans-serif';
   if (opts.xLabel) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(opts.xLabel, padL + W / 2, cssH - (series.length > 1 ? 20 : 4));
+    ctx.fillText(opts.xLabel, padL + W / 2, cssH - (legend ? 20 : 4));
   }
   if (opts.yLabel) {
     ctx.save();
@@ -188,18 +196,26 @@ function drawChart(canvas, opts) {
   }
 
   // legend
-  if (series.length > 1) {
+  if (legend) {
     let lx = padL;
     const ly = cssH - 12;
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     series.forEach((s, i) => {
-      const color = s.color || CHART_COLORS[i % CHART_COLORS.length];
+      if (s.legend === false) return;
+      const color = s.legendColor || s.color || CHART_COLORS[i % CHART_COLORS.length];
       ctx.fillStyle = color;
       if (s.pointsOnly) {
         ctx.beginPath();
         ctx.arc(lx + 7, ly - 3, s.markerRadius || 2.5, 0, Math.PI * 2);
         ctx.fill();
+      } else if (s.dashed) {
+        // a dashed curve gets a dashed sample, or it looks like a solid one
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash(Array.isArray(s.dashed) ? s.dashed : [4, 2]);
+        ctx.beginPath(); ctx.moveTo(lx, ly - 2.5); ctx.lineTo(lx + 14, ly - 2.5); ctx.stroke();
+        ctx.setLineDash([]);
       } else {
         ctx.fillRect(lx, ly - 4, 14, 3);
       }

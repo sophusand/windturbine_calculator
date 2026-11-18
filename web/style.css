@@ -189,6 +189,16 @@ td .badge { white-space: nowrap; }
 #design-file .row button { flex: none; }
 #design-file p.hint { margin: -4px 0 6px; }
 #design-file p.hint:empty { display: none; }
+/* "Reference" under the design file buttons */
+.reference { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.reference h3 { margin: 0 0 4px; font-size: 13px; }
+#design-file .reference p.hint { margin: 0 0 8px; }
+#design-file .reference label { margin-top: 10px; }
+#ref-status b { color: var(--ink); }
+.ref-table td:first-child { white-space: normal; }
+.ref-table td.diff { color: var(--muted); }
+.ref-table td.diff.good { color: var(--accent); }
+.ref-table td.diff.bad { color: var(--bad); }
 
 /* "Målt på den rigtige mølle": the measurement table in the generator card */
 .measure-table td { padding: 4px 8px; }
