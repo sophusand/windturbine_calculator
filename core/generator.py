@@ -2,12 +2,14 @@
 Generator, gear and electrical load.
 
 The default constants are fitted to the Fysikklubben dynamometer runs of
-7 October 2026 (first_real and full_2: 87 valid points at 0, 0.5 and 1.0 A,
-600-3200 rpm), measured on the DC side of the three-phase rectifier:
+7 October 2026 (first_real, full_1 and full_2: 87 valid points at 0, 0.5 and
+1.0 A, 140-3200 rpm; full_1 has no-load points only), measured on the DC side
+of the three-phase rectifier:
 
     V = ke*n - v_drop - (r0 + r1*n) * I        n in thousands of rpm
 
-It reproduces the measured voltages to within 0.1 V. Above 1 A it is an
+It reproduces the measured voltages to within 0.1 V. core/dyno.py does the
+fit, and the page can redo it from newer runs ("Hent fra dyno-måling"). Above 1 A it is an
 extrapolation; the one older sweep at 2 A suggests the real voltage is a little
 higher than the model says.
 

@@ -103,10 +103,24 @@
           <input type="number" id="friction1" step="0.001"></label>
         <label>Største strøm <span class="hint">A</span>
           <input type="number" id="max_current" step="0.1"></label>
+        <label>Målt op til <span class="hint">o/min på generatoren</span>
+          <input type="number" id="tested_rpm" step="10"></label>
         <label>Gearets virkningsgrad <span class="hint">0–1</span>
           <input type="number" id="gear_efficiency" step="0.01" min="0.5" max="1"></label>
-        <p class="warn">Målt på dynamometeret 7. okt. 2026 ved 0–1 A. Friktionen er
+        <p class="warn" id="gen-source">Målt på dynamometeret 7. okt. 2026 ved 0–1 A. Friktionen er
           kun kendt groft — den afgør, hvor svag vind møllen kan starte i.</p>
+
+        <div class="dyno">
+          <h3>Hent fra dyno-måling</h3>
+          <p class="hint">Vælg en eller flere kørsler, og tryk <strong>Tilpas</strong>. Konstanterne
+            bliver regnet ud fra målingerne, og du kan se dem, før du bruger dem.</p>
+          <label>Mappe med kørsler
+            <div class="row"><input type="text" id="dyno-folder" spellcheck="false">
+            <button id="btn-dyno-list" title="Læs mappen igen">Opdater</button></div></label>
+          <div id="dyno-runs" class="dyno-runs"></div>
+          <button id="btn-dyno-fit" class="ghost" disabled>Tilpas</button>
+          <div id="dyno-out"></div>
+        </div>
       </details>
     </section>
 

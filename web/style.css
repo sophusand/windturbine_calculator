@@ -96,7 +96,7 @@ main {
 #params output { font-variant-numeric: tabular-nums; font-weight: 600;
                  min-width: 46px; text-align: right; }
 #params .unit { color: var(--muted); font-size: 12px; min-width: 14px; }
-#params select, #params input[type=number] {
+#params select, #params input[type=number], #params input[type=text] {
   width: 100%; margin-top: 4px; padding: 6px 8px; font: inherit; font-size: 13px;
   border: 1px solid var(--line); border-radius: 6px; background: #fff;
 }
@@ -105,6 +105,26 @@ main {
 #params summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 #params label.check { margin: 10px 0 12px; }
 #params label.check input { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--accent); }
+#params .row input[type=text] { flex: 1; min-width: 0; margin-top: 0; }
+#params .row button { padding: 5px 10px; font-size: 12.5px; }
+
+/* "Hent fra dyno-måling" inside the generator constants */
+.dyno { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.dyno h3 { margin: 0 0 4px; font-size: 13px; }
+.dyno p.hint { margin: 0 0 10px; }
+.dyno-runs { max-height: 230px; overflow-y: auto; border: 1px solid var(--line);
+             border-radius: 6px; padding: 2px 8px; }
+#params .dyno-runs label.check { display: flex; gap: 6px; align-items: flex-start;
+                                 margin: 6px 0; font-size: 12.5px; }
+#params .dyno-runs label.check input { margin: 3px 0 0; flex: none; }
+.dyno-runs .name { word-break: break-all; }
+.dyno-runs .badge { padding: 1px 7px; font-size: 11px; }
+.dyno-runs .placeholder { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
+.dyno table { margin-top: 8px; font-size: 12.5px; }
+.dyno th, .dyno td { padding: 4px 4px; }
+.dyno th { font-size: 11px; }
+.dyno .fit-note { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+.dyno .fit-note b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .derived {
   background: var(--accent-soft); border-radius: 8px; padding: 8px 10px;
   font-size: 12.5px; color: #2b4a3b; margin-top: 4px;
@@ -145,6 +165,7 @@ td .badge { white-space: nowrap; }
 .badge.ok { background: var(--accent-soft); color: var(--accent); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.bad { background: #fbeaea; color: var(--bad); }
+.badge.muted { background: var(--bg); color: var(--muted); }
 
 .summary-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

@@ -60,6 +60,27 @@ bedste gear 2 og 10 Ω med ca. 79 kWh/år, og så løber rotoren hurtigere
 (spidserne over 80 m/s ved 9 m/s). Find ud af, hvor hurtigt generatoren tåler
 at køre, før I vælger.
 
+**Hent fra dyno-måling** (nederst under "Generatorkonstanter") tilpasser
+generatorens konstanter til jeres egne dynamometer-kørsler i
+`~/Desktop/Fysik Klubben/dyno motor tester/runs` (en anden mappe kan skrives i
+feltet). Sæt flueben ved en eller flere kørsler, og tryk **Tilpas**. Appen
+bruger kun de målinger, dyno-programmet har godkendt, og viser de nye tal ved
+siden af de nuværende, hvor mange målinger de bygger på, og hvor tæt modellen
+rammer de målte spændinger. **Brug disse** sætter dem ind i felterne og regner
+igen. Største strøm og "Målt op til" bliver den højeste strøm og de højeste
+omdrejninger i kørslerne, så appen markerer alt derover med rødt. Der skal være
+målinger ved 0 A og ved mindst to forskellige strømme over 0 A (fx 0,5 og 1 A).
+Friktionen tilpasses også, men bruges kun, hvis du sætter flueben ved
+"Brug også friktionen": vejecellens nulpunkt flyttede sig ca. ±0,03 Nm mellem
+niveauerne i oktober-kørslerne, lige så meget som selve friktionen. Appen
+ændrer aldrig noget i dyno-mappen.
+
+Med `first_real` og `full_2` giver den næsten præcis standardværdierne
+(7,708 V, 1,364 V, 1,395 Ω og 0,550 Ω; 68 målinger, 0,05 V i gennemsnit), men
+største strøm bliver 1,0 A i stedet for 2 A, fordi ingen af de rigtige kørsler
+nåede 1,5 eller 2 A. Når I har kørt dyno-planen op til 2 A, kan de nye kørsler
+hentes ind på samme måde.
+
 **Eksportér til Fusion** gemmer vingen som én `.json`-fil i `exports/`. Det er
 formatet, som YBlade v3 importerer: alle stationer med korde, vridning og hver
 stations eget tværsnit, så tykkelsen ændrer sig langs bladet ligesom i designet.
@@ -102,7 +123,8 @@ bliver smallere og Reynolds-tallet lavere.
 
 ## Ind i Fusion 360
 
-Vingen importeres med **YBlade v3**, som ligger i `~/Desktop/Fysik Klubben/YBlade_v3`.
+Vingen importeres med **YBlade v3**, som ligger i `~/Desktop/Fysik Klubben/YBlade_v3`, og testene med de rigtige dyno-kørsler,
+hvis dyno-mappen ikke findes.
 
 Første gang:
 
@@ -147,7 +169,7 @@ giver 10–25 % mindre end beregnet. Under "Overflade og luft" kan du se, hvor
 meget en ru overflade eller turbulent luft flytter resultatet.
 
 **Generatoren.** Konstanterne er tilpasset dynamometer-kørslerne fra 7. oktober
-2026 og rammer de målte spændinger inden for 0,1 V ved 0–1 A og 600–3200 o/min.
+2026 (se "Hent fra dyno-måling" ovenfor) og rammer de målte spændinger inden for 0,1 V ved 0–1 A og 600–3200 o/min.
 Over 1 A og over 3200 o/min er tallene regnet videre fra målingerne, ikke målt
 — appen markerer dem med rødt. Tre ting er ikke målt og bør måles:
 
@@ -203,6 +225,7 @@ core/              beregningerne
   analysis.py      ydelse, kobling til generatoren, styrke
   energy.py        energi pr. år ved en given gennemsnitsvind
   tuning.py        søgning efter bedste gear og modstand
+  dyno.py          generatorkonstanter tilpasset dyno-kørslerne
   generator.py     generator, gear og belastning
   export.py        eksport til CAD
 web/               brugerfladen

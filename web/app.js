@@ -9,7 +9,7 @@ const SLIDERS = {
   gear_ratio: { dec: 2, group: 'drivetrain' }, load_ohm: { dec: 1, group: 'drivetrain' },
   sections: { dec: 0 },
 };
-const GEN_FIELDS = ['ke', 'v_drop', 'r0', 'r1', 'friction0', 'friction1', 'max_current'];
+const GEN_FIELDS = ['ke', 'v_drop', 'r0', 'r1', 'friction0', 'friction1', 'max_current', 'tested_rpm'];
 
 let options = null;
 let defaults = null;
@@ -485,6 +485,155 @@ async function findTuning() {
   }
 }
 
+/* ------------------------------------------------- constants from the dyno */
+
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const MONTHS = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
+// decimals the number inputs get, so "Brug disse" does not fill them with noise
+const FIT_DEC = { ke: 3, v_drop: 3, r0: 3, r1: 3, max_current: 2, tested_rpm: 0,
+                  friction0: 4, friction1: 4 };
+
+let dynoRuns = null;
+let dynoFit = null;
+
+function runDate(iso) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(iso || '');
+  return m ? `${+m[3]}. ${MONTHS[+m[2] - 1]} ${m[1]} kl. ${m[4]}:${m[5]}` : '';
+}
+
+async function loadDynoRuns() {
+  const box = $('dyno-runs');
+  box.innerHTML = '<p class="placeholder">Læser mappen...</p>';
+  $('dyno-out').innerHTML = '';
+  dynoFit = null;
+  try {
+    const res = await api('/api/dyno/runs', { folder: $('dyno-folder').value });
+    if (res.error) throw new Error(res.error);
+    $('dyno-folder').value = res.folder;
+    dynoRuns = res.runs;
+  } catch (e) {
+    dynoRuns = [];
+    box.innerHTML = `<p class="placeholder">Kunne ikke læse kørslerne: ${esc(e.message)}</p>`;
+    updateDynoButton();
+    return;
+  }
+  if (!dynoRuns.length) {
+    box.innerHTML = '<p class="placeholder">Ingen kørsler med en steps.csv i mappen.</p>';
+    updateDynoButton();
+    return;
+  }
+  box.innerHTML = dynoRuns.map((r, i) => {
+    const amps = r.levels.map(a => +a.toFixed(2)).join(' / ');
+    const tags = (r.simulated ? ' <span class="badge warn">simuleret</span>' : '') +
+                 (r.status && r.status !== 'completed' ? ' <span class="badge muted">stoppet før tid</span>' : '');
+    return `<label class="check"><input type="checkbox" data-i="${i}">` +
+           `<span><span class="name">${esc(r.name)}</span>${tags}<br>` +
+           `<span class="hint">${runDate(r.started)} &middot; ${r.points} målinger ved ${amps} A</span></span></label>`;
+  }).join('');
+  box.querySelectorAll('input').forEach(c => c.addEventListener('change', () => {
+    // a fit shown for another choice of runs would be misleading
+    $('dyno-out').innerHTML = '';
+    dynoFit = null;
+    updateDynoButton();
+  }));
+  updateDynoButton();
+}
+
+function chosenRuns() {
+  return [...$('dyno-runs').querySelectorAll('input:checked')].map(c => dynoRuns[+c.dataset.i].name);
+}
+
+function updateDynoButton() {
+  $('btn-dyno-fit').disabled = !chosenRuns().length;
+}
+
+async function fitDyno() {
+  const out = $('dyno-out');
+  out.innerHTML = '<p class="placeholder">Tilpasser...</p>';
+  try {
+    const res = await api('/api/dyno/fit', { folder: $('dyno-folder').value, runs: chosenRuns() });
+    if (res.error) throw new Error(res.error);
+    dynoFit = res;
+    renderDynoFit();
+  } catch (e) {
+    dynoFit = null;
+    out.innerHTML = `<p class="warn">Kunne ikke tilpasse: ${esc(e.message)}</p>`;
+  }
+}
+
+function renderDynoFit() {
+  const f = dynoFit, g = f.generator, fr = f.friction;
+  const amps = f.levels.filter(a => a > 0).map(a => +a.toFixed(1)).join(' og ');
+  const row = (label, key, value, extra) =>
+    `<tr><td>${label}</td><td>${fix(+$(key).value, FIT_DEC[key])}</td>` +
+    `<td>${fix(value, FIT_DEC[key])}${extra || ''}</td></tr>`;
+  const frRows = fr
+    ? row('Friktion ved start', 'friction0', fr.friction0, ` <span class="hint">±${fr.scatter.toFixed(3)}</span>`) +
+      row('Friktion pr. 1000', 'friction1', fr.friction1)
+    : '';
+  let html =
+    `<p class="fit-note"><b>${f.points}</b> målinger fra ${f.runs.length} ` +
+    `${f.runs.length === 1 ? 'kørsel' : 'kørsler'}, heraf ${f.loaded_points} ved ${amps} A, ` +
+    `${f.rpm_range[0].toFixed(0)}–${f.rpm_range[1].toFixed(0)} o/min. Modellen rammer de målte ` +
+    `spændinger med <b>${f.rms_error.toFixed(2)} V</b> i gennemsnit (rms), højst ` +
+    `${f.max_error.toFixed(2)} V. Uden belastning er spændingen ${f.open_circuit_drop.toFixed(2)} V ` +
+    `under tomgangsspændingen gange omdrejningerne.</p>` +
+    `<table><thead><tr><th>Konstant</th><th>Nu</th><th>Målt</th></tr></thead><tbody>` +
+    row('Tomgangsspænding', 'ke', g.ke) + row('Spændingsfald', 'v_drop', g.v_drop) +
+    row('Indre modstand', 'r0', g.r0) + row('Modstand pr. 1000', 'r1', g.r1) +
+    row('Største strøm', 'max_current', g.max_current) + row('Målt op til', 'tested_rpm', g.tested_rpm) +
+    frRows + `</tbody></table>`;
+  if (+$('max_current').value > g.max_current + 1e-9) {
+    html += `<p class="warn">Største strøm bliver ${g.max_current.toFixed(2)} A — den højeste strøm i ` +
+            `målingerne. Over den viser appen strømmen med rødt, og søgningen efter gear og ` +
+            `modstand forkaster flere kombinationer.</p>`;
+  }
+  if (fr) {
+    html += `<p class="warn">Friktionen spreder ±${fr.scatter.toFixed(3)} Nm omkring den tilpassede ` +
+            `linje (målt fra ${fr.min.toFixed(3)} til ${fr.max.toFixed(3)} Nm), fordi vejecellens ` +
+            `nulpunkt flyttede sig mellem niveauerne. Det er lige så meget som selve friktionen, ` +
+            `så den bruges kun, hvis du sætter flueben.</p>` +
+            `<label class="check"><input type="checkbox" id="dyno-use-friction"> Brug også friktionen</label>`;
+  } else {
+    html += `<p class="warn">Der er for få målinger uden belastning til at tilpasse friktionen. ` +
+            `Den bliver, som den er.</p>`;
+  }
+  html += `<button id="btn-dyno-use" class="ghost">Brug disse</button>`;
+  $('dyno-out').innerHTML = html;
+  $('btn-dyno-use').addEventListener('click', useDynoFit);
+  // ticking the friction after "Brug disse" is a new choice to apply
+  if (fr) $('dyno-use-friction').addEventListener('change', () => {
+    $('btn-dyno-use').textContent = 'Brug disse';
+    $('btn-dyno-use').disabled = false;
+  });
+}
+
+/* Put the fitted constants in the number inputs, which is where the analysis
+   and the search read the generator from, and recompute with them. */
+function useDynoFit() {
+  const f = dynoFit;
+  const values = Object.assign({}, f.generator);
+  const withFriction = !!(f.friction && $('dyno-use-friction').checked);
+  if (withFriction) {
+    values.friction0 = f.friction.friction0;
+    values.friction1 = f.friction.friction1;
+  }
+  Object.keys(values).forEach(k => { $(k).value = +values[k].toFixed(FIT_DEC[k]); });
+  $('gen-source').textContent =
+    `Tilpasset til ${f.runs.join(', ')} (0–${f.generator.max_current.toFixed(1)} A, op til ` +
+    `${f.generator.tested_rpm.toFixed(0)} o/min). ` +
+    (withFriction ? 'Friktionen er også fra målingerne, men usikker: ' +
+                    `±${f.friction.scatter.toFixed(3)} Nm.`
+                  : 'Friktionen er ikke ændret — den afgør, hvor svag vind møllen kan starte i.');
+  renderDynoFit();
+  const btn = $('btn-dyno-use');
+  btn.textContent = 'I brug';
+  btn.disabled = true;
+  if (withFriction) $('dyno-use-friction').checked = true;
+  compute();
+}
+
 /* -------------------------------------------------------------------- actions */
 
 /* The analysis and the search share the progress bar, and "Brug" starts an
@@ -657,6 +806,12 @@ async function init() {
   $('btn-export').addEventListener('click', doExport);
   $('btn-convergence').addEventListener('click', checkConvergence);
   $('btn-tuning').addEventListener('click', findTuning);
+  // the run list is read the first time the constants are opened
+  $('dyno-folder').closest('details').addEventListener('toggle', e => {
+    if (e.target.open && dynoRuns === null) loadDynoRuns();
+  });
+  $('btn-dyno-list').addEventListener('click', e => { e.preventDefault(); loadDynoRuns(); });
+  $('btn-dyno-fit').addEventListener('click', fitDyno);
   $('btn-ai').addEventListener('click', () => askAI(''));
   $('btn-ai-send').addEventListener('click', () => askAI($('ai-question').value));
   $('ai-question').addEventListener('keydown', e => {
