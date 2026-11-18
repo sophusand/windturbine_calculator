@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from core import airfoil, analysis, designs, dyno, energy, export, polars, tuning  # noqa: E402
+from core import airfoil, analysis, designs, dyno, energy, export, measured, polars, tuning  # noqa: E402
 from core.design import Design, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
@@ -151,7 +151,9 @@ def job_ai(payload):
             "Her er det aktuelle design og de beregnede resultater som JSON. Enhederne "
             "er SI: m, m/s, o/min, Nm, W, A, V, ohm. 'rotor' er rotoren alene ved sit "
             "bedste omdrejningstal, 'operating' er arbejdspunkterne med gear, generator "
-            "og belastning, og 'start.wind' er den svageste vind, møllen selv starter i.\n\n"
+            "og belastning, og 'start.wind' er den svageste vind, møllen selv starter i. "
+            "'measurements' er målt på den rigtige mølle (vind, effekt, evt. strøm), og "
+            "'measured_vs_computed' sammenligner dem med beregningen.\n\n"
             + json.dumps(_rounded(context), ensure_ascii=False, default=_plain)[:24000]
             + "\n\nSpørgsmål: " + (question or
                "Vurder designet. Hvad er den vigtigste ting at forbedre, og hvorfor?")
@@ -238,6 +240,14 @@ def handle_api(path, payload):
         try:
             return energy.annual_energy(payload.get("power_curve") or [],
                                         payload.get("mean_wind", energy.DEFAULT_MEAN_WIND))
+        except (TypeError, ValueError) as e:
+            return {"error": str(e)}
+
+    if path == "/api/measured":
+        # cheap as well: the page calls it while measurements are typed in
+        try:
+            return measured.compare(payload.get("measurements") or [],
+                                    payload.get("operating") or [])
         except (TypeError, ValueError) as e:
             return {"error": str(e)}
 

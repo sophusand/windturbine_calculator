@@ -191,6 +191,23 @@
         <canvas id="chart-energy" height="200"></canvas>
         <div id="energy-warn"></div>
       </div>
+      <div id="measure">
+        <h3>Målt på den rigtige mølle</h3>
+        <p class="note">Sæt møllen foran en stor ventilator, eller spænd den godt fast på en bil, som
+          en voksen kører med jævn fart på en dag uden vind (18 km/t er 5 m/s). Mål vinden med en
+          vindmåler lige foran rotoren. Brug samme gear og modstand som i appen, vent til
+          omdrejningerne ligger fast, og mål spændingen over modstanden og strømmen gennem den.
+          Effekten er spænding gange strøm.</p>
+        <div class="table-scroll"><table class="measure-table"><thead><tr>
+          <th>Vind <span class="u">(m/s)</span></th><th>Effekt <span class="u">(W)</span></th>
+          <th>Strøm <span class="u">(A)</span></th>
+          <th>Beregnet <span class="u">(W)</span></th><th>Målt / beregnet</th>
+          <th>Beregnet strøm <span class="u">(A)</span></th><th></th>
+        </tr></thead><tbody id="measure-rows"></tbody></table></div>
+        <button id="btn-measure-add" class="add">+ Tilføj måling</button>
+        <div id="measure-summary"></div>
+        <canvas id="chart-measure" height="240" hidden></canvas>
+      </div>
     </article>
 
     <article class="card" id="card-tuning" hidden>

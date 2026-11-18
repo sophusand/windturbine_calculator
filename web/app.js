@@ -26,6 +26,7 @@ let energySeq = 0;
 // Values from an opened design that have no slider (trailing edge, air density,
 // bearing friction). Kept so the analysis uses them and saving keeps them.
 let extra = { design: {}, drivetrain: {} };
+// measured on the real turbine: complete rows only, as {wind, power, current?}
 let measurements = [];
 let defaultSource = '';
 let localTimer = null;
@@ -186,16 +187,7 @@ function renderRotor(result) {
     xLabel: 'TSR', yLabel: 'Cp', yZero: true,
   });
 
-  const shown = result.rotor.filter(r => r.wind <= 8);
-  const out = result.operating.filter(o => o.ok && o.wind <= 8);
-  drawChart($('chart-power'), {
-    title: 'Effekt',
-    series: [
-      { label: 'rotoren kan give', points: shown.map(r => [r.wind, r.power_max]) },
-      { label: 'elektrisk ud', points: out.map(o => [o.wind, o.power]), color: '#c2612f' },
-    ],
-    xLabel: 'vindhastighed (m/s)', yLabel: 'effekt (W)', yZero: true,
-  });
+  drawPowerChart(result);
 
   const body = result.rotor.map(r =>
     `<tr><td>${r.wind.toFixed(1)}</td><td>${r.tsr_best.toFixed(1)}</td>` +
@@ -205,6 +197,22 @@ function renderRotor(result) {
     `<div class="table-scroll"><table><thead><tr><th>Vind <span class="u">(m/s)</span></th><th>Bedste TSR</th>` +
     `<th>Rotor <span class="u">(o/min)</span></th><th>Cp</th><th>Effekt <span class="u">(W)</span></th><th>Startmoment <span class="u">(mNm)</span></th>` +
     `</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+/* Also redrawn when the measurements change, which needs no new analysis. */
+function drawPowerChart(result) {
+  const shown = result.rotor.filter(r => r.wind <= 8);
+  const out = result.operating.filter(o => o.ok && o.wind <= 8);
+  drawChart($('chart-power'), {
+    title: 'Effekt',
+    series: [
+      { label: 'rotoren kan give', points: shown.map(r => [r.wind, r.power_max]) },
+      { label: 'elektrisk ud', points: out.map(o => [o.wind, o.power]), color: '#c2612f' },
+      { label: 'målt', points: measurements.map(m => [m.wind, m.power]), color: MEASURED_COLOR,
+        pointsOnly: true, markerRadius: 4.5 },
+    ],
+    xLabel: 'vindhastighed (m/s)', yLabel: 'effekt (W)', yZero: true,
+  });
 }
 
 function interpAt(curve, x) {
@@ -400,6 +408,167 @@ function renderStructure(result) {
             `når farlige hastigheder.</p>`;
   }
   $('structure-out').innerHTML = html;
+}
+
+/* ------------------------------------------- measured on the real turbine */
+
+const MEASURED_COLOR = '#33405c';
+const MEASURE_KEYS = ['wind', 'power', 'current'];
+let measureRows = [];      // the table as typed, so a half-written row stays put
+let lastMeasured = null;
+let lastDrive = null;      // gear and load of the analysis the comparison is against
+let measureTimer = null;
+let measureSeq = 0;
+
+/* A Danish keyboard gives "6,5": both that and "6.5" are read. Empty is null,
+   anything else that is not a number is NaN. */
+function parseNum(text) {
+  const t = String(text === undefined || text === null ? '' : text).trim().replace(',', '.');
+  if (t === '') return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : NaN;
+}
+
+/* Which fields of a row are wrong, and the measurement it gives when it is complete. */
+function readRow(r) {
+  const wind = parseNum(r.wind), power = parseNum(r.power), current = parseNum(r.current);
+  const bad = { wind: wind !== null && !(wind > 0), power: power !== null && !(power >= 0),
+                current: current !== null && !(current >= 0) };
+  if (wind === null || power === null || bad.wind || bad.power || bad.current) return { bad, m: null };
+  return { bad, m: current === null ? { wind, power } : { wind, power, current } };
+}
+
+const blankRow = () => ({ wind: '', power: '', current: '' });
+
+/* From an opened design or this browser's storage: anything that is not a
+   complete measurement is dropped, the same as the server does when saving. */
+function setMeasurements(list) {
+  measureRows = (Array.isArray(list) ? list : [])
+    .filter(m => m && typeof m === 'object')
+    .map(m => ({ wind: m.wind ?? '', power: m.power ?? '', current: m.current ?? '' }))
+    .map(r => { MEASURE_KEYS.forEach(k => { r[k] = String(r[k]); }); return r; })
+    .filter(r => readRow(r).m);
+  if (!measureRows.length) measureRows.push(blankRow());
+  measurements = measureRows.map(r => readRow(r).m).filter(Boolean);
+  lastMeasured = null;
+  renderMeasureRows();
+  updateMeasured();
+}
+
+function renderMeasureRows() {
+  const cell = (r, i, k, ph) => {
+    const bad = readRow(r).bad[k];
+    return `<td><input type="text" inputmode="decimal" autocomplete="off" data-i="${i}" data-k="${k}"` +
+           ` value="${esc(r[k])}" placeholder="${ph}"${bad ? ' class="bad"' : ''}></td>`;
+  };
+  $('measure-rows').innerHTML = measureRows.map((r, i) =>
+    `<tr>${cell(r, i, 'wind', 'fx 5')}${cell(r, i, 'power', 'fx 7,5')}${cell(r, i, 'current', '')}` +
+    `<td class="calc"></td><td class="calc"></td><td class="calc"></td>` +
+    `<td><button class="remove" data-i="${i}" title="Fjern målingen">×</button></td></tr>`).join('');
+  fillMeasured();
+}
+
+/* Something in the table changed: keep it, and compare again shortly. Bumping
+   the counter here drops any answer that is already on its way for the old rows. */
+function measurementsChanged() {
+  measurements = measureRows.map(r => readRow(r).m).filter(Boolean);
+  measureSeq++;
+  clearTimeout(measureTimer);
+  measureTimer = setTimeout(() => { saveLocal(); updateMeasured(); }, 150);
+}
+
+async function updateMeasured() {
+  const seq = ++measureSeq;
+  let res = null;
+  if (lastAnalysis && measurements.length) {
+    try {
+      res = await api('/api/measured', { measurements, operating: lastAnalysis.operating });
+    } catch (e) {
+      res = { error: e.message };
+    }
+    if (seq !== measureSeq) return;   // the table has changed since
+  }
+  lastMeasured = res;
+  fillMeasured();
+  if (lastAnalysis) drawPowerChart(lastAnalysis);
+}
+
+const REASONS = {
+  below: 'under den svageste vind med drift',
+  zero: 'beregnet 0 W',
+  none: 'ingen drift i beregningen',
+};
+
+/* The computed columns, the summary and the chart. The inputs are left alone,
+   so typing is never interrupted. */
+function fillMeasured() {
+  const res = lastMeasured && !lastMeasured.error ? lastMeasured : null;
+  const pct = r => `${(r * 100).toFixed(0)} %`;
+  let j = 0;
+  $('measure-rows').querySelectorAll('tr').forEach((tr, i) => {
+    const calc = tr.querySelectorAll('td.calc');
+    const p = readRow(measureRows[i]).m && res ? res.points[j++] : null;
+    if (!p) { calc.forEach(td => { td.innerHTML = ''; }); return; }
+    calc[0].textContent = fix(p.computed_power, 1);
+    calc[1].innerHTML = p.ratio !== null ? pct(p.ratio)
+      : `<span class="reason">${p.reason === 'above' ? `over ${res.winds[1]} m/s, ikke beregnet`
+                                                     : REASONS[p.reason]}</span>`;
+    calc[2].textContent = fix(p.computed_current, 2);
+  });
+
+  const out = $('measure-summary');
+  const chart = $('chart-measure');
+  chart.hidden = !(lastAnalysis && measurements.length);
+  if (!measurements.length) {
+    out.innerHTML = `<p class="note">Skriv vind og effekt for hver måling; strømmen kan ` +
+                    `udelades. Målingerne gemmes sammen med designet.</p>`;
+    return;
+  }
+  if (!lastAnalysis) {
+    out.innerHTML = `<p class="placeholder">Tryk <strong>Beregn ydelse</strong> for at ` +
+                    `sammenligne med beregningen.</p>`;
+    return;
+  }
+  if (lastMeasured && lastMeasured.error) {
+    out.innerHTML = `<p class="warn">${esc(lastMeasured.error)}</p>`;
+  } else if (res) {
+    let stats = `<div class="stat"><div class="k">Målt / beregnet</div>` +
+                `<div class="v">${res.mean_ratio === null ? '—' : pct(res.mean_ratio)}</div>` +
+                `<div class="x">gennemsnit af ${res.used} ${res.used === 1 ? 'måling' : 'målinger'}</div></div>`;
+    if (res.mean_current_ratio !== null) {
+      stats += `<div class="stat"><div class="k">Strøm, målt / beregnet</div>` +
+               `<div class="v">${pct(res.mean_current_ratio)}</div>` +
+               `<div class="x">gennemsnit af ${res.current_used} ${res.current_used === 1 ? 'måling' : 'målinger'}</div></div>`;
+    }
+    const left = res.points.length - res.used;
+    out.innerHTML = `<div class="summary-grid">${stats}</div>` +
+      `<p class="note">Den beregnede effekt er læst af på en ret linje mellem vindhastighederne ` +
+      `i tabellen ovenfor` + (lastDrive ? `, med gear ${lastDrive.gear_ratio.toFixed(2)} og ` +
+      `${lastDrive.load_ohm.toFixed(1)} Ω — er målingerne lavet med noget andet, passer ` +
+      `sammenligningen ikke` : '') + `. Appen regner med, at den rigtige mølle giver 10–25 % ` +
+      `mindre end beregnet, altså 75–90 %.` +
+      (left ? ` ${left} ${left === 1 ? 'måling er' : 'målinger er'} ikke med i gennemsnittet, ` +
+              `fordi beregningen ikke har noget at sammenligne med ved den vind.` : '') + `</p>`;
+  }
+  drawMeasureChart(lastAnalysis);
+}
+
+function drawMeasureChart(result) {
+  const chart = $('chart-measure');
+  if (chart.hidden) return;
+  const top = Math.max(8, ...measurements.map(m => Math.ceil(m.wind)));
+  const ops = result.operating.filter(o => o.ok && o.wind <= top);
+  drawChart(chart, {
+    title: 'Elektrisk effekt: beregnet og målt',
+    series: [
+      { label: 'beregnet', points: ops.map(o => [o.wind, o.power]), color: '#c2612f' },
+      { label: '75 % af beregnet', points: ops.map(o => [o.wind, 0.75 * o.power]),
+        color: '#7a828c', dashed: true, markers: false },
+      { label: 'målt', points: measurements.map(m => [m.wind, m.power]), color: MEASURED_COLOR,
+        pointsOnly: true, markerRadius: 5 },
+    ],
+    xLabel: 'vindhastighed (m/s)', yLabel: 'effekt (W)', yZero: true,
+  });
 }
 
 /* ------------------------------------------------------ best gear and load */
@@ -730,7 +899,7 @@ function applyState(s, designOnly) {
     $('mean_wind_v').textContent = (+$('mean_wind').value).toFixed(1);
     // measurements belong to the turbine they were made on; an exported blade
     // brings none, so then the current ones stay
-    measurements = Array.isArray(s.measurements) ? s.measurements : [];
+    setMeasurements(s.measurements);
     $('design-name').value = typeof s.name === 'string' ? s.name : '';
     // a fit compared with the old constants would be misleading
     $('dyno-out').innerHTML = '';
@@ -830,6 +999,7 @@ async function openDesign() {
 
 function resetToDefaults() {
   if (!confirm('Sæt alle skydere og felter tilbage til appens standard? ' +
+               (measurements.length ? 'De målte punkter bliver også fjernet. ' : '') +
                'Dine gemte designs bliver ikke ændret.')) return;
   applyState(Object.assign({}, defaults, { name: '', measurements: [],
     mean_wind: options.energy.mean_wind, generator_source: defaultSource }));
@@ -867,11 +1037,13 @@ async function compute() {
     const body = payload();
     const result = await runJob('/api/analyse', body, onProgress);
     lastAnalysis = result;
+    lastDrive = body.drivetrain;
     renderRotor(result);
     renderTorque(result);
     renderGenerator(result, body.generator);
     renderStructure(result);
     await updateEnergy();
+    await updateMeasured();
   } catch (e) {
     alert('Beregningen fejlede:\n\n' + e.message);
   } finally {
@@ -941,6 +1113,7 @@ async function askAI(question) {
   $('btn-ai-send').disabled = true;
   try {
     const context = Object.assign(payload(), {
+      measurements,
       results: lastAnalysis ? {
         rotor: lastAnalysis.rotor,
         operating: lastAnalysis.operating,
@@ -952,6 +1125,10 @@ async function askAI(question) {
           mean_power: lastEnergy.mean_power, hours_producing: lastEnergy.hours_producing,
           stopped_above_wind: lastEnergy.stop_wind,
         },
+        measured_vs_computed: lastMeasured && !lastMeasured.error ? {
+          mean_ratio: lastMeasured.mean_ratio, mean_current_ratio: lastMeasured.mean_current_ratio,
+          points: lastMeasured.points,
+        } : null,
       } : 'ikke beregnet endnu',
     });
     const res = await runJob('/api/ai', { question, context });
@@ -1009,6 +1186,7 @@ async function init() {
   $('gear_efficiency').value = defaults.drivetrain.gear_efficiency;
   defaultSource = $('gen-source').textContent.replace(/\s+/g, ' ').trim();
 
+  setMeasurements([]);
   // carry on where the page was left
   const stored = loadLocal();
   if (stored) {
@@ -1052,6 +1230,29 @@ async function init() {
   window.addEventListener('resize', () => later(refreshGeometry, 200));
   window.addEventListener('resize', () => {
     if (lastEnergy && lastAnalysis) renderEnergy(lastEnergy, lastAnalysis);
+    if (lastAnalysis) { drawPowerChart(lastAnalysis); drawMeasureChart(lastAnalysis); }
+  });
+
+  // the measurement table: typing, removing a row, adding one
+  $('measure-rows').addEventListener('input', e => {
+    const el = e.target;
+    if (!el.dataset.k) return;
+    measureRows[+el.dataset.i][el.dataset.k] = el.value;
+    el.classList.toggle('bad', readRow(measureRows[+el.dataset.i]).bad[el.dataset.k]);
+    measurementsChanged();
+  });
+  $('measure-rows').addEventListener('click', e => {
+    const btn = e.target.closest('button.remove');
+    if (!btn) return;
+    measureRows.splice(+btn.dataset.i, 1);
+    if (!measureRows.length) measureRows.push(blankRow());
+    renderMeasureRows();
+    measurementsChanged();
+  });
+  $('btn-measure-add').addEventListener('click', () => {
+    measureRows.push(blankRow());
+    renderMeasureRows();
+    $('measure-rows').querySelector('tr:last-child input').focus();
   });
 
   await refreshGeometry();

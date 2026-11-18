@@ -189,3 +189,15 @@ td .badge { white-space: nowrap; }
 #design-file .row button { flex: none; }
 #design-file p.hint { margin: -4px 0 6px; }
 #design-file p.hint:empty { display: none; }
+
+/* "Målt på den rigtige mølle": the measurement table in the generator card */
+.measure-table td { padding: 4px 8px; }
+.measure-table input {
+  width: 6em; padding: 4px 6px; font: inherit; font-size: 13px; text-align: right;
+  font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 6px;
+}
+.measure-table input.bad { border-color: var(--bad); background: #fbeaea; }
+.measure-table .reason { color: var(--muted); font-size: 12px; }
+.measure-table button.remove { padding: 1px 9px; font-size: 15px; line-height: 1.3; color: var(--muted); }
+button.add { margin: 8px 0 12px; padding: 5px 12px; font-size: 13px; }
+#chart-measure { margin-top: 8px; }

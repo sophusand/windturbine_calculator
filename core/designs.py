@@ -3,8 +3,8 @@ Saved designs.
 
 A design file holds everything the analysis needs -- design, generator,
 drivetrain and mean wind -- plus a name and an optional list of measurements
-(for comparing with the real turbine later). They are plain JSON in designs/,
-one file per design, named after the design.
+on the real turbine (core/measured.py). They are plain JSON in designs/, one
+file per design, named after the design.
 
 An exported blade (exports/*.json) carries the design in meta.design, so it
 can be opened too, but it only gives the blade back: the generator and the
@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import asdict, fields
 from datetime import datetime
 
-from . import energy, export
+from . import energy, export, measured
 from .design import Design
 from .generator import Generator, Drivetrain
 
@@ -99,11 +99,7 @@ def normalise(data):
     mean_wind = energy.DEFAULT_MEAN_WIND if mean_wind is None else _finite(mean_wind, "mean_wind")
     if mean_wind <= 0.0:
         raise ValueError("Gennemsnitsvinden skal være over 0 m/s")
-    measurements = data.get("measurements")
-    if measurements is None:
-        measurements = []
-    if not isinstance(measurements, list) or not all(isinstance(m, dict) for m in measurements):
-        raise ValueError("'measurements' skal være en liste af objekter")
+    measurements = measured.clean(data.get("measurements"))
     out = {
         "design": _clean(Design, data.get("design"), "design"),
         "generator": _clean(Generator, data.get("generator"), "generator"),

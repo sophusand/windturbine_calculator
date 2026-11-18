@@ -91,6 +91,23 @@ står i en eksport. Navnet bliver filnavnet, så det må kun have bogstaver, tal
 mellemrum og `- _ . , ( ) +`. Findes navnet i forvejen, spørger appen, før den
 erstatter filen.
 
+**Målt på den rigtige mølle** (nederst i "Med generator og belastning").
+Sæt møllen foran en stor ventilator, eller spænd den fast på en bil, der kører
+med jævn fart på en dag uden vind (km/t divideret med 3,6 giver m/s). Mål vinden
+med en vindmåler lige foran rotoren, brug samme gear og modstand som i appen,
+og mål spændingen over modstanden og strømmen gennem den, når omdrejningerne
+ligger fast. Skriv vind og effekt (spænding gange strøm) i tabellen, og gerne
+strømmen. "Tilføj måling" giver en ny række, × fjerner den; komma og punktum
+virker begge. Målingerne vises som prikker i effektgraferne ved siden af den
+beregnede elektriske effekt, og "Målt / beregnet" er gennemsnittet af målt
+effekt divideret med beregnet effekt ved samme vind (læst af på en ret linje
+mellem vindhastighederne i tabellen). Målinger under den svageste vind, hvor
+beregningen har drift, eller over 12 m/s tæller ikke med. Appen regner med
+75–90 %. Er tallet meget lavere, kan det ligge i profildataene, friktionen,
+generatorkonstanterne eller i selve vindmålingen.
+Målingerne gemmes i designfilen og i browseren, og en ny beregning eller en
+rettet måling sammenligner igen med det samme.
+
 Browseren husker desuden indstillingerne, så siden åbner, hvor du slap.
 **Nulstil** sætter alt tilbage til appens standard; dine gemte designs bliver
 ikke rørt.
@@ -137,8 +154,7 @@ bliver smallere og Reynolds-tallet lavere.
 
 ## Ind i Fusion 360
 
-Vingen importeres med **YBlade v3**, som ligger i `~/Desktop/Fysik Klubben/YBlade_v3`, og testene med de rigtige dyno-kørsler,
-hvis dyno-mappen ikke findes.
+Vingen importeres med **YBlade v3**, som ligger i `~/Desktop/Fysik Klubben/YBlade_v3`.
 
 Første gang:
 
@@ -241,6 +257,7 @@ core/              beregningerne
   tuning.py        søgning efter bedste gear og modstand
   dyno.py          generatorkonstanter tilpasset dyno-kørslerne
   designs.py       gem og åbn designs
+  measured.py      målinger på den rigtige mølle mod beregningen
   generator.py     generator, gear og belastning
   export.py        eksport til CAD
 web/               brugerfladen

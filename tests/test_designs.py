@@ -97,6 +97,15 @@ class Designs(unittest.TestCase):
         self.assertEqual(back["measurements"], [])
         self.assertNotIn("generator_source", back)
 
+    def test_measurements_are_checked(self):
+        rows = [{"wind": "6", "power": 14.2, "current": "", "note": "bil"},
+                {"wind": 4.5, "power": 5.0, "current": 0.61}]
+        api("/api/designs/save", dict(sample(), measurements=rows))
+        self.assertEqual(api("/api/designs/open", {"name": "bred vinge"})["measurements"],
+                         [{"wind": 6.0, "power": 14.2}, {"wind": 4.5, "power": 5.0, "current": 0.61}])
+        out = api("/api/designs/save", dict(sample("anden"), measurements=[{"wind": 6, "power": -1}]))
+        self.assertIn("Måling 1", out["error"])
+
     def test_does_not_overwrite_unless_asked(self):
         api("/api/designs/save", sample())
         second = dict(sample(), mean_wind=3.0)
@@ -131,7 +140,7 @@ class Designs(unittest.TestCase):
         for bad in ({"design": {"blade_length": "lang"}}, {"design": {"chord_max": None}},
                     {"generator": {"ke": float("nan")}}, {"drivetrain": "3:1"},
                     {"mean_wind": -1}, {"mean_wind": True}, {"measurements": {"wind": 6}},
-                    {"measurements": [1, 2]}):
+                    {"measurements": [1, 2]}, {"measurements": [{"wind": 6}]}):
             out = api("/api/designs/save", dict(sample(), **bad))
             self.assertIn("error", out, bad)
         self.assertEqual(self.files(), [])
