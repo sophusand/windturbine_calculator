@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from core import airfoil, analysis, dyno, energy, export, polars, tuning  # noqa: E402
+from core import airfoil, analysis, designs, dyno, energy, export, polars, tuning  # noqa: E402
 from core.design import Design, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
@@ -248,6 +248,17 @@ def handle_api(path, payload):
             if path == "/api/dyno/runs":
                 return {"folder": folder, "runs": dyno.list_runs(folder)}
             return dyno.fit(payload.get("runs") or [], folder)
+        except (OSError, TypeError, ValueError) as e:
+            return {"error": str(e)}
+
+    if path in ("/api/designs", "/api/designs/save", "/api/designs/open"):
+        # small files in designs/ (and exports/, which is only read)
+        try:
+            if path == "/api/designs":
+                return designs.list_all()
+            if path == "/api/designs/save":
+                return designs.save(payload, overwrite=bool(payload.get("overwrite")))
+            return designs.load(payload.get("name"), payload.get("source") or "design")
         except (OSError, TypeError, ValueError) as e:
             return {"error": str(e)}
 

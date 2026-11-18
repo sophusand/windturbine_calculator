@@ -27,6 +27,22 @@
 
 <main>
   <aside id="params">
+    <section id="design-file">
+      <h2>Design</h2>
+      <label>Navn
+        <div class="row"><input type="text" id="design-name" maxlength="80" spellcheck="false"
+          placeholder="fx bred vinge tsr 4">
+        <button id="btn-design-save" title="Gemmer alle indstillinger i mappen designs/">Gem</button></div>
+      </label>
+      <label>Åbn
+        <div class="row"><select id="design-list"></select>
+        <button id="btn-design-open" disabled>Åbn</button></div>
+      </label>
+      <p class="hint" id="design-status"></p>
+      <button id="btn-design-reset" class="ghost"
+        title="Sætter alle skydere og felter tilbage til appens standard">Nulstil</button>
+    </section>
+
     <section>
       <h2>Rotor</h2>
       <label>Bladlængde <span class="hint">nav til spids</span>

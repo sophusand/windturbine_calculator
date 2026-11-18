@@ -81,6 +81,20 @@ største strøm bliver 1,0 A i stedet for 2 A, fordi ingen af de rigtige kørsle
 nåede 1,5 eller 2 A. Når I har kørt dyno-planen op til 2 A, kan de nye kørsler
 hentes ind på samme måde.
 
+**Gem og åbn designs** (øverst i panelet under "Design"). Skriv et navn, og
+tryk **Gem**: alt, der skal til for at regne designet igen — bladet,
+generatorkonstanterne, gear, belastning og gennemsnitsvind — gemmes som en
+`.json`-fil i `designs/`. Vælg et design i listen under "Åbn", og tryk **Åbn**
+for at få det hele tilbage og regne det igen. Listen viser også vingerne i
+`exports/`; de giver kun bladet tilbage, fordi generatoren og belastningen ikke
+står i en eksport. Navnet bliver filnavnet, så det må kun have bogstaver, tal,
+mellemrum og `- _ . , ( ) +`. Findes navnet i forvejen, spørger appen, før den
+erstatter filen.
+
+Browseren husker desuden indstillingerne, så siden åbner, hvor du slap.
+**Nulstil** sætter alt tilbage til appens standard; dine gemte designs bliver
+ikke rørt.
+
 **Eksportér til Fusion** gemmer vingen som én `.json`-fil i `exports/`. Det er
 formatet, som YBlade v3 importerer: alle stationer med korde, vridning og hver
 stations eget tværsnit, så tykkelsen ændrer sig langs bladet ligesom i designet.
@@ -226,6 +240,7 @@ core/              beregningerne
   energy.py        energi pr. år ved en given gennemsnitsvind
   tuning.py        søgning efter bedste gear og modstand
   dyno.py          generatorkonstanter tilpasset dyno-kørslerne
+  designs.py       gem og åbn designs
   generator.py     generator, gear og belastning
   export.py        eksport til CAD
 web/               brugerfladen
@@ -233,6 +248,7 @@ data/              polartabeller og profilkoordinater
 tools/             build_polars.py (laver polartabellerne), crosscheck.py
 tests/             test af beregningerne (se "Tests")
 exports/           dine eksporterede .json-filer
+designs/           dine gemte designs
 legacy/            de oprindelige scripts (bruges ikke af appen)
 ```
 

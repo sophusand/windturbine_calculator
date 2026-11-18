@@ -4,3 +4,6 @@ __pycache__/
 # exported blades are the user's own files, not part of the app
 exports/*
 !exports/.gitkeep
+# saved designs are the user's own files too
+designs/*
+!designs/.gitkeep

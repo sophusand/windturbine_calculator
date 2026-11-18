@@ -10,6 +10,9 @@ const SLIDERS = {
   sections: { dec: 0 },
 };
 const GEN_FIELDS = ['ke', 'v_drop', 'r0', 'r1', 'friction0', 'friction1', 'max_current', 'tested_rpm'];
+// what the form shows of the design and the drivetrain; the rest lives in `extra`
+const FORM_DESIGN = Object.keys(SLIDERS).filter(k => !SLIDERS[k].group).concat(['family', 'flow']);
+const FORM_DRIVE = ['gear_ratio', 'load_ohm', 'gear_efficiency'];
 
 let options = null;
 let defaults = null;
@@ -20,6 +23,12 @@ let busy = false;
 let geomTimer = null;
 let energyTimer = null;
 let energySeq = 0;
+// Values from an opened design that have no slider (trailing edge, air density,
+// bearing friction). Kept so the analysis uses them and saving keeps them.
+let extra = { design: {}, drivetrain: {} };
+let measurements = [];
+let defaultSource = '';
+let localTimer = null;
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -33,7 +42,7 @@ const fix = (v, d) => (v === null || v === undefined || !Number.isFinite(v)) ? '
 /* ------------------------------------------------------------ state <-> form */
 
 function designFromForm() {
-  return {
+  return Object.assign({}, extra.design, {
     blade_length: +$('blade_length').value,
     hub_radius: +$('hub_radius').value,
     blades: +$('blades').value,
@@ -45,7 +54,7 @@ function designFromForm() {
     chord_max: +$('chord_max').value,
     sections: +$('sections').value,
     flow: $('flow').value,
-  };
+  });
 }
 
 function generatorFromForm() {
@@ -55,7 +64,7 @@ function generatorFromForm() {
 }
 
 function drivetrainFromForm() {
-  return Object.assign({}, defaults.drivetrain, {
+  return Object.assign({}, defaults.drivetrain, extra.drivetrain, {
     gear_ratio: +$('gear_ratio').value,
     load_ohm: +$('load_ohm').value,
     gear_efficiency: +$('gear_efficiency').value,
@@ -70,13 +79,25 @@ function familyInfo() {
   return options.families.find(f => f.key === $('family').value);
 }
 
-/* A new family starts from its own thicknesses: SG6043 and E387 are thinner
-   sections than NACA 44xx, and their sliders reach down to 8 %. */
-function applyFamily() {
+function showSlider(id) {
+  const cfg = SLIDERS[id];
+  $(id + '_v').textContent = (+$(id).value * (cfg.scale || 1)).toFixed(cfg.dec);
+}
+
+function setFamilyLimits() {
   const f = familyInfo();
   if (f.shape_is_thickness) {
     $('shape_root').max = f.shape_max;
     $('shape_tip').min = f.shape_min;
+  }
+}
+
+/* A new family starts from its own thicknesses: SG6043 and E387 are thinner
+   sections than NACA 44xx, and their sliders reach down to 8 %. */
+function applyFamily() {
+  const f = familyInfo();
+  setFamilyLimits();
+  if (f.shape_is_thickness) {
     ['shape_root', 'shape_tip'].forEach(id => {
       $(id).value = f[id];
       $(id + '_v').textContent = (+$(id).value * 100).toFixed(SLIDERS[id].dec);
@@ -462,6 +483,7 @@ function useSetting(gear, load) {
     $(id + '_v').textContent = (+$(id).value).toFixed(SLIDERS[id].dec);
   });
   if (lastTuning) renderTuning(lastTuning);
+  saveLocal();
   compute();
 }
 
@@ -631,7 +653,192 @@ function useDynoFit() {
   btn.textContent = 'I brug';
   btn.disabled = true;
   if (withFriction) $('dyno-use-friction').checked = true;
+  saveLocal();
   compute();
+}
+
+/* ------------------------------------------------- saved and opened designs */
+
+const STORE_KEY = 'vindmoelle-designer.state';
+const DERIVED = ['tip_radius', 'swept_area'];   // follow from the rest, never set
+
+/* Everything a design file holds. It is also what this browser keeps between visits. */
+function currentState() {
+  return Object.assign(payload(), {
+    name: $('design-name').value.trim(),
+    mean_wind: +$('mean_wind').value,
+    measurements,
+    generator_source: $('gen-source').textContent.replace(/\s+/g, ' ').trim(),
+  });
+}
+
+/* localStorage can be missing or refuse (private window, storage turned off):
+   then the page simply starts from the defaults each time. */
+function saveLocal() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(currentState())); } catch (e) { /* see above */ }
+}
+
+function loadLocal() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    return s && typeof s === 'object' ? s : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+const labelOf = id => $(id).closest('label').firstChild.textContent.trim();
+
+/* Put a state on the form. With designOnly (an exported blade) the generator,
+   gear, load and mean wind stay as they are. Returns the labels of the sliders
+   that could not show the stored value exactly (outside their range or
+   between their steps) and were moved to the nearest one. */
+function applyState(s, designOnly) {
+  const moved = [];
+  const num = v => typeof v === 'number' && Number.isFinite(v);
+  const setSlider = (id, v) => {
+    if (!num(v)) return;
+    $(id).value = v;
+    if (Math.abs(+$(id).value - v) > 1e-6) moved.push(labelOf(id));
+    if (SLIDERS[id]) showSlider(id);
+  };
+
+  const d = s.design || {};
+  if (options.families.some(f => f.key === d.family)) $('family').value = d.family;
+  if (d.flow in options.flows) $('flow').value = d.flow;
+  setFamilyLimits();
+  const thick = familyInfo().shape_is_thickness;
+  Object.keys(SLIDERS).filter(id => !SLIDERS[id].group).forEach(id => {
+    // S823 -> S822 has no thickness sliders: its "shape" is the blend, always 0 -> 1
+    if (thick || (id !== 'shape_root' && id !== 'shape_tip')) setSlider(id, d[id]);
+  });
+  extra.design = {};
+  Object.keys(d).filter(k => !FORM_DESIGN.includes(k) && !DERIVED.includes(k))
+    .forEach(k => { extra.design[k] = d[k]; });
+
+  if (!designOnly) {
+    const dt = s.drivetrain || {};
+    ['gear_ratio', 'load_ohm'].forEach(id => setSlider(id, dt[id]));
+    if (num(dt.gear_efficiency)) $('gear_efficiency').value = dt.gear_efficiency;
+    extra.drivetrain = {};
+    Object.keys(dt).filter(k => !FORM_DRIVE.includes(k)).forEach(k => { extra.drivetrain[k] = dt[k]; });
+    const g = s.generator || {};
+    GEN_FIELDS.forEach(f => { if (num(g[f])) $(f).value = g[f]; });
+    $('gen-source').textContent = typeof s.generator_source === 'string' && s.generator_source
+      ? s.generator_source : defaultSource;
+    setSlider('mean_wind', s.mean_wind);
+    $('mean_wind_v').textContent = (+$('mean_wind').value).toFixed(1);
+    // measurements belong to the turbine they were made on; an exported blade
+    // brings none, so then the current ones stay
+    measurements = Array.isArray(s.measurements) ? s.measurements : [];
+    $('design-name').value = typeof s.name === 'string' ? s.name : '';
+    // a fit compared with the old constants would be misleading
+    $('dyno-out').innerHTML = '';
+    dynoFit = null;
+  }
+
+  // results for another design would be misleading too
+  lastTuning = null;
+  $('card-tuning').hidden = true;
+  $('card-convergence').hidden = true;
+  saveLocal();
+  return moved;
+}
+
+function updateOpenButton() {
+  $('btn-design-open').disabled = busy || !$('design-list').value;
+}
+
+async function loadDesignList(select) {
+  const list = $('design-list');
+  let res;
+  try {
+    res = await api('/api/designs');
+    if (res.error) throw new Error(res.error);
+  } catch (e) {
+    list.innerHTML = '<option value="">Kunne ikke læse designs/</option>';
+    updateOpenButton();
+    return;
+  }
+  const opt = (source, d) =>
+    `<option value="${esc(source + '/' + d.name)}" data-source="${source}" data-name="${esc(d.name)}"` +
+    ` title="${esc(runDate(d.saved))}">${esc(d.name)}</option>`;
+  let html = `<option value="">${res.designs.length || res.exports.length
+    ? 'Vælg et design...' : 'Ingen gemte designs endnu'}</option>`;
+  if (res.designs.length) {
+    html += `<optgroup label="Gemte designs">${res.designs.map(d => opt('design', d)).join('')}</optgroup>`;
+  }
+  if (res.exports.length) {
+    html += `<optgroup label="Eksporterede vinger (kun bladet)">` +
+            `${res.exports.map(d => opt('export', d)).join('')}</optgroup>`;
+  }
+  list.innerHTML = html;
+  if (select && [...list.options].some(o => o.value === select)) list.value = select;
+  updateOpenButton();
+}
+
+async function saveDesign() {
+  const name = $('design-name').value.trim();
+  if (!name) {
+    alert('Skriv et navn til designet først.');
+    $('design-name').focus();
+    return;
+  }
+  try {
+    const state = currentState();
+    let res = await api('/api/designs/save', state);
+    if (res.exists) {
+      if (!confirm(`Der findes allerede et design, der hedder "${res.name}". Vil du erstatte det?`)) return;
+      res = await api('/api/designs/save', Object.assign(state, { overwrite: true }));
+    }
+    if (res.error) throw new Error(res.error);
+    $('design-name').value = res.name;
+    $('design-status').textContent = `Gemt som "${res.name}" ${runDate(res.saved)} i mappen designs/.`;
+    saveLocal();
+    await loadDesignList('design/' + res.name);
+  } catch (e) {
+    alert('Kunne ikke gemme designet:\n\n' + e.message);
+  }
+}
+
+async function openDesign() {
+  const opt = $('design-list').selectedOptions[0];
+  if (!opt || !opt.value || busy) return;
+  const source = opt.dataset.source, name = opt.dataset.name;
+  let s;
+  try {
+    s = await api('/api/designs/open', { name, source });
+    if (s.error) throw new Error(s.error);
+  } catch (e) {
+    alert('Kunne ikke åbne designet:\n\n' + e.message);
+    return;
+  }
+  const moved = applyState(s, source === 'export');
+  if (source === 'export') {
+    $('design-name').value = s.name;
+    saveLocal();
+  }
+  $('design-status').textContent = (source === 'export'
+    ? `Bladet fra eksporten "${s.name}" er åbnet. Generator, gear, belastning og ` +
+      `gennemsnitsvind er ikke ændret — de er ikke med i en eksport.`
+    : `Åbnet "${s.name}"` + (s.saved ? `, gemt ${runDate(s.saved)}.` : '.')) +
+    (moved.length ? ` Skyderne kunne ikke vise den gemte værdi præcist og er sat til ` +
+                    `den nærmeste: ${moved.join(', ')}.` : '');
+  await refreshGeometry();
+  compute();
+}
+
+function resetToDefaults() {
+  if (!confirm('Sæt alle skydere og felter tilbage til appens standard? ' +
+               'Dine gemte designs bliver ikke ændret.')) return;
+  applyState(Object.assign({}, defaults, { name: '', measurements: [],
+    mean_wind: options.energy.mean_wind, generator_source: defaultSource }));
+  $('design-list').value = '';
+  updateOpenButton();
+  $('design-status').textContent = 'Alt er sat tilbage til standard.';
+  refreshGeometry();
+  // results on screen would belong to the old settings
+  if (lastAnalysis) compute();
 }
 
 /* -------------------------------------------------------------------- actions */
@@ -642,6 +849,8 @@ function setBusy(on) {
   busy = on;
   $('btn-compute').disabled = on;
   $('btn-tuning').disabled = on;
+  $('btn-design-reset').disabled = on;
+  updateOpenButton();
   document.querySelectorAll('#tuning-out button').forEach(b => { b.disabled = on; });
 }
 
@@ -713,6 +922,7 @@ async function doExport() {
     const name = `vinge_${(d.blade_length * 100).toFixed(0)}cm_tsr${d.design_tsr}_${d.family}`;
     const res = await api('/api/export', { design: d, name, stations: 25 });
     if (res.error) throw new Error(res.error);
+    loadDesignList($('design-list').value);
     alert(`Eksporteret til:\n\n${res.path}\n\n` +
           `${res.sections} stationer med ${res.points} profilpunkter i hver.\n\n` +
           `Importér filen i Fusion 360 med YBlade v3: Utilities -> Add-Ins -> ` +
@@ -775,11 +985,9 @@ async function init() {
   Object.keys(SLIDERS).forEach(id => {
     const el = $(id), cfg = SLIDERS[id];
     el.value = (cfg.group ? defaults[cfg.group] : defaults.design)[id];
-    const out = $(id + '_v');
-    const sync = () => { out.textContent = (+el.value * (cfg.scale || 1)).toFixed(cfg.dec); };
-    sync();
+    showSlider(id);
     el.addEventListener('input', () => {
-      sync();
+      showSlider(id);
       later(refreshGeometry, 150);
       // keeps the "i brug" mark in the search table on the right row
       if (cfg.group === 'drivetrain' && lastTuning) renderTuning(lastTuning);
@@ -799,6 +1007,19 @@ async function init() {
 
   GEN_FIELDS.forEach(f => { $(f).value = defaults.generator[f]; });
   $('gear_efficiency').value = defaults.drivetrain.gear_efficiency;
+  defaultSource = $('gen-source').textContent.replace(/\s+/g, ' ').trim();
+
+  // carry on where the page was left
+  const stored = loadLocal();
+  if (stored) {
+    try {
+      applyState(stored);
+      $('design-status').textContent = 'Indstillingerne fra sidste gang er hentet igen. ' +
+                                       '"Nulstil" giver appens standard.';
+    } catch (e) {
+      console.warn('kunne ikke bruge de gemte indstillinger', e);
+    }
+  }
 
   $('family').addEventListener('change', applyFamily);
   $('flow').addEventListener('change', refreshGeometry);
@@ -812,6 +1033,17 @@ async function init() {
   });
   $('btn-dyno-list').addEventListener('click', e => { e.preventDefault(); loadDynoRuns(); });
   $('btn-dyno-fit').addEventListener('click', fitDyno);
+  $('btn-design-save').addEventListener('click', e => { e.preventDefault(); saveDesign(); });
+  $('design-name').addEventListener('keydown', e => { if (e.key === 'Enter') saveDesign(); });
+  $('btn-design-open').addEventListener('click', e => { e.preventDefault(); openDesign(); });
+  $('design-list').addEventListener('change', updateOpenButton);
+  $('btn-design-reset').addEventListener('click', resetToDefaults);
+  // every change to the panel is kept in this browser
+  ['input', 'change'].forEach(ev => $('params').addEventListener(ev, () => {
+    clearTimeout(localTimer);
+    localTimer = setTimeout(saveLocal, 200);
+  }));
+  window.addEventListener('pagehide', saveLocal);
   $('btn-ai').addEventListener('click', () => askAI(''));
   $('btn-ai-send').addEventListener('click', () => askAI($('ai-question').value));
   $('ai-question').addEventListener('keydown', e => {
@@ -823,6 +1055,7 @@ async function init() {
   });
 
   await refreshGeometry();
+  await loadDesignList();
 }
 
 init();
