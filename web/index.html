@@ -77,13 +77,16 @@
     <section>
       <h2>Generator og drivlinje</h2>
       <label>Gearforhold <span class="hint">generator : rotor</span>
-        <div class="row"><input type="range" id="gear_ratio" min="1" max="6" step="0.1">
+        <div class="row"><input type="range" id="gear_ratio" min="1" max="6" step="0.05">
         <output id="gear_ratio_v"></output></div>
       </label>
       <label>Belastning
-        <div class="row"><input type="range" id="load_ohm" min="2" max="50" step="0.5">
+        <div class="row"><input type="range" id="load_ohm" min="2" max="68" step="0.1">
         <output id="load_ohm_v"></output><span class="unit">Ω</span></div>
       </label>
+      <button id="btn-tuning" class="ghost">Find bedste gear og modstand</button>
+      <label class="check"><input type="checkbox" id="within_tested">
+        Kun inden for de målte omdrejninger <span class="hint">generatoren ved 8 m/s</span></label>
       <details>
         <summary>Generatorkonstanter</summary>
         <label>Tomgangsspænding <span class="hint">V pr. 1000 o/min</span>
@@ -158,6 +161,12 @@
         <canvas id="chart-energy" height="200"></canvas>
         <div id="energy-warn"></div>
       </div>
+    </article>
+
+    <article class="card" id="card-tuning" hidden>
+      <h2>Bedste gear og modstand</h2>
+      <p class="note" id="tuning-note"></p>
+      <div id="tuning-out"></div>
     </article>
 
     <article class="card" id="card-structure">

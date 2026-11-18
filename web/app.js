@@ -6,7 +6,7 @@ const SLIDERS = {
   design_tsr: { dec: 1 },
   shape_root: { dec: 1, scale: 100 }, shape_tip: { dec: 1, scale: 100 },
   design_alpha: { dec: 1 }, chord_max: { dec: 0, scale: 1000 },
-  gear_ratio: { dec: 1, group: 'drivetrain' }, load_ohm: { dec: 1, group: 'drivetrain' },
+  gear_ratio: { dec: 2, group: 'drivetrain' }, load_ohm: { dec: 1, group: 'drivetrain' },
   sections: { dec: 0 },
 };
 const GEN_FIELDS = ['ke', 'v_drop', 'r0', 'r1', 'friction0', 'friction1', 'max_current'];
@@ -15,6 +15,8 @@ let options = null;
 let defaults = null;
 let lastAnalysis = null;
 let lastEnergy = null;
+let lastTuning = null;
+let busy = false;
 let geomTimer = null;
 let energyTimer = null;
 let energySeq = 0;
@@ -379,7 +381,120 @@ function renderStructure(result) {
   $('structure-out').innerHTML = html;
 }
 
+/* ------------------------------------------------------ best gear and load */
+
+const sameSetting = c =>
+  Math.abs(c.gear_ratio - +$('gear_ratio').value) < 1e-6 &&
+  Math.abs(c.load_ohm - +$('load_ohm').value) < 1e-6;
+
+function renderTuning(res) {
+  const lim = res.limits;
+  const rej = res.rejected;
+  const range = a => `${Math.min(...a)}–${Math.max(...a)}`;
+  let note =
+    `${res.tried} kombinationer af gear ${range(res.gears)} og modstand ${range(res.loads)} Ω ` +
+    `er afprøvet på bladet, som det så ud, da du trykkede. Kravene: strømmen er højst ` +
+    `${lim.max_current.toFixed(1)} A i al vind op til ${lim.current_wind.toFixed(0)} m/s, og ` +
+    `rotoren kommer selv fra stilstand op på sit arbejdspunkt ved ${lim.start_wind.toFixed(0)} m/s` +
+    (res.within_tested ? `, og generatoren kører højst ${lim.tested_rpm.toFixed(0)} o/min ved 8 m/s` : '') +
+    `. ${res.passed} kombinationer holder (${rej.current} gav for meget strøm, ` +
+    `${rej.start} kom ikke selv i gang` + (res.within_tested ? `, ${rej.rpm} kørte for hurtigt` : '') +
+    `). Sorteret efter energi pr. år ved ${res.mean_wind.toFixed(1)} m/s gennemsnitsvind.`;
+  $('tuning-note').textContent = note;
+
+  const kwh = v => fix(v, v < 10 ? 1 : 0);
+  const row = (c, label) => {
+    const inUse = sameSetting(c);
+    const action = inUse ? '<span class="badge ok">i brug</span>'
+      : `<button data-gear="${c.gear_ratio}" data-load="${c.load_ohm}">Brug</button>`;
+    return `<tr><td>${label}</td><td>${c.gear_ratio.toFixed(2)}</td><td>${c.load_ohm.toFixed(1)}</td>` +
+           `<td>${kwh(c.kwh_year)}</td>` +
+           ['4', '6', '8'].map(v => `<td>${fix(c.power[v], 1)}</td>`).join('') +
+           `<td>${fix(c.start_wind, 1)}</td>` +
+           `<td class="${c.max_current > lim.max_current ? 'bad' : ''}">${c.max_current.toFixed(2)}</td>` +
+           `<td class="${c.beyond_tested ? 'bad' : ''}">${fix(c.gen_rpm_8, 0)}</td>` +
+           `<td class="${c.fast_tip ? 'bad' : ''}">${c.tip_speed.toFixed(0)}</td>` +
+           `<td>${action}</td></tr>`;
+  };
+  const body = res.best.map((c, i) => row(c, `${i + 1}`)).join('');
+  const cur = res.current;
+  const why = { current: 'for meget strøm', start: `starter ikke selv ved ${lim.start_wind.toFixed(0)} m/s`,
+                rpm: 'generatoren kører for hurtigt' };
+  const curLabel = sameSetting(cur) ? 'nu' : 'før';
+
+  let html = res.best.length ? '' :
+    `<p class="warn">Ingen kombination holder kravene for dette blad. Prøv et andet blad, ` +
+    `eller fjern fluebenet ved "Kun inden for de målte omdrejninger".</p>`;
+  html +=
+    `<div class="table-scroll"><table><thead><tr><th>#</th><th>Gear</th><th>Modstand <span class="u">(Ω)</span></th>` +
+    `<th>Energi <span class="u">(kWh/år)</span></th><th>4 m/s <span class="u">(W)</span></th>` +
+    `<th>6 m/s <span class="u">(W)</span></th><th>8 m/s <span class="u">(W)</span></th>` +
+    `<th>Starter <span class="u">(m/s)</span></th><th>Største strøm <span class="u">(A)</span></th>` +
+    `<th>Generator ved 8 m/s <span class="u">(o/min)</span></th><th>Spids <span class="u">(m/s)</span></th><th></th>` +
+    `</tr></thead><tbody>${body}${row(cur, curLabel)}</tbody></table></div>`;
+
+  html += `<p class="note" style="margin-top:12px">"Starter" er den svageste vind, møllen selv ` +
+          `går i gang i. "Største strøm" og "Spids" er de højeste med belastning i vind op til ` +
+          `${lim.current_wind.toFixed(0)} m/s. Den sidste række er det, skyderne stod på, da du søgte` +
+          (cur.ok ? '.' : ` — den holder ikke kravene: ${cur.rejected.map(r => why[r]).join(' og ')}.`) + `</p>`;
+  const shown = res.best.concat([cur]);
+  if (shown.some(c => c.beyond_tested)) {
+    html += `<p class="warn">Røde generator-omdrejninger ligger over de ${lim.tested_rpm.toFixed(0)} o/min, ` +
+            `generatoren er målt ved. Tallene dér er regnet videre fra målingerne` +
+            (res.within_tested ? '.' : ` — sæt flueben ved "Kun inden for de målte omdrejninger" ` +
+             `for kun at se kombinationer, der holder sig under.`) + `</p>`;
+  }
+  if (shown.some(c => c.fast_tip)) {
+    html += `<p class="warn">Røde spidshastigheder er over ${lim.tip_speed.toFixed(0)} m/s. ` +
+            `Stop møllen i hård vind.</p>`;
+  }
+  $('tuning-out').innerHTML = html;
+  $('tuning-out').querySelectorAll('button[data-gear]').forEach(b => {
+    b.disabled = busy;
+    b.addEventListener('click', () => useSetting(+b.dataset.gear, +b.dataset.load));
+  });
+}
+
+/* Put a row's gear and load on the sliders and recompute with them. */
+function useSetting(gear, load) {
+  [['gear_ratio', gear], ['load_ohm', load]].forEach(([id, v]) => {
+    $(id).value = v;
+    $(id + '_v').textContent = (+$(id).value).toFixed(SLIDERS[id].dec);
+  });
+  if (lastTuning) renderTuning(lastTuning);
+  compute();
+}
+
+async function findTuning() {
+  setBusy(true);
+  $('card-tuning').hidden = false;
+  $('tuning-note').textContent = '';
+  $('tuning-out').innerHTML = '<p class="placeholder">Afprøver kombinationer...</p>';
+  $('card-tuning').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  showProgress(true, 'Finder bedste gear og modstand...');
+  try {
+    const body = Object.assign(payload(), { mean_wind: +$('mean_wind').value,
+                                            within_tested: $('within_tested').checked });
+    lastTuning = await runJob('/api/tuning', body, onProgress);
+    renderTuning(lastTuning);
+  } catch (e) {
+    $('tuning-out').innerHTML = `<p class="warn">${e.message}</p>`;
+  } finally {
+    setBusy(false);
+    showProgress(false);
+  }
+}
+
 /* -------------------------------------------------------------------- actions */
+
+/* The analysis and the search share the progress bar, and "Brug" starts an
+   analysis, so only one of them runs at a time. */
+function setBusy(on) {
+  busy = on;
+  $('btn-compute').disabled = on;
+  $('btn-tuning').disabled = on;
+  document.querySelectorAll('#tuning-out button').forEach(b => { b.disabled = on; });
+}
 
 function onProgress(f, m) {
   $('progress-fill').style.width = (f * 100).toFixed(0) + '%';
@@ -387,8 +502,8 @@ function onProgress(f, m) {
 }
 
 async function compute() {
-  const btn = $('btn-compute');
-  btn.disabled = true;
+  if (busy) return;
+  setBusy(true);
   showProgress(true, 'Beregner...');
   try {
     const body = payload();
@@ -402,7 +517,7 @@ async function compute() {
   } catch (e) {
     alert('Beregningen fejlede:\n\n' + e.message);
   } finally {
-    btn.disabled = false;
+    setBusy(false);
     showProgress(false);
   }
 }
@@ -514,7 +629,12 @@ async function init() {
     const out = $(id + '_v');
     const sync = () => { out.textContent = (+el.value * (cfg.scale || 1)).toFixed(cfg.dec); };
     sync();
-    el.addEventListener('input', () => { sync(); later(refreshGeometry, 150); });
+    el.addEventListener('input', () => {
+      sync();
+      later(refreshGeometry, 150);
+      // keeps the "i brug" mark in the search table on the right row
+      if (cfg.group === 'drivetrain' && lastTuning) renderTuning(lastTuning);
+    });
   });
 
   // not in SLIDERS: it changes the energy, not the blade
@@ -536,6 +656,7 @@ async function init() {
   $('btn-compute').addEventListener('click', compute);
   $('btn-export').addEventListener('click', doExport);
   $('btn-convergence').addEventListener('click', checkConvergence);
+  $('btn-tuning').addEventListener('click', findTuning);
   $('btn-ai').addEventListener('click', () => askAI(''));
   $('btn-ai-send').addEventListener('click', () => askAI($('ai-question').value));
   $('ai-question').addEventListener('keydown', e => {

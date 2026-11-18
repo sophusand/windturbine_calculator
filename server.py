@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from core import airfoil, analysis, energy, export, polars  # noqa: E402
+from core import airfoil, analysis, energy, export, polars, tuning  # noqa: E402
 from core.design import Design, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
@@ -88,6 +88,18 @@ def job_convergence(payload):
     counts = [int(c) for c in (payload.get("sections") or [8, 12, 16, 24, 32, 48])]
     return run_in_background(
         lambda progress: {"rows": analysis.mesh_convergence(design, v, counts, progress)})
+
+
+def job_tuning(payload):
+    design = Design.from_dict(payload.get("design"))
+    gen = Generator.from_dict(payload.get("generator"))
+    drive = Drivetrain.from_dict(payload.get("drivetrain"))
+    mean_wind = float(payload.get("mean_wind", energy.DEFAULT_MEAN_WIND))
+    if not np.isfinite(mean_wind) or mean_wind <= 0.0:
+        raise ValueError("gennemsnitsvinden skal være over 0 m/s")
+    within = bool(payload.get("within_tested", False))
+    return run_in_background(
+        lambda progress: tuning.search(design, gen, drive, mean_wind, within, progress=progress))
 
 
 # ------------------------------------------------------------------ AI assist
@@ -210,6 +222,12 @@ def handle_api(path, payload):
 
     if path == "/api/convergence":
         return {"job": job_convergence(payload)}
+
+    if path == "/api/tuning":
+        try:
+            return {"job": job_tuning(payload)}
+        except (TypeError, ValueError) as e:
+            return {"error": str(e)}
 
     if path == "/api/ai":
         return {"job": job_ai(payload)}

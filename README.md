@@ -43,6 +43,23 @@ sammen over et år. Under den laveste vind, møllen kører i, giver den 0, og ov
 Har I ikke målt vinden, er 4–5 m/s et rimeligt gæt for et åbent sted i Danmark;
 mellem bygninger er den lavere.
 
+**Find bedste gear og modstand** (under "Generator og drivlinje") afprøver
+361 kombinationer — gear 1,5 til 6 i trin på 0,25 og modstande fra E12-rækken
+mellem 2,2 og 68 Ω, så svaret er en modstand, du kan købe — og viser de fem, der
+giver mest energi pr. år ved den valgte gennemsnitsvind. En kombination tæller
+kun med, hvis strømmen holder sig under generatorens grænse (2 A) i al vind op
+til 9 m/s, og rotoren selv kan komme fra stilstand op på sit arbejdspunkt ved
+6 m/s. "Brug" sætter gear og modstand på skyderne og regner igen. Det tager et
+par sekunder, fordi rotoren kun regnes én gang.
+
+Til standardbladet er det bedste gear 5 og 22 Ω: ca. 143 kWh/år ved 4,5 m/s mod
+117 med 3:1 og 12 Ω, og højst 1,9 A, hvor 3:1 og 12 Ω når 2,2 A ved 9 m/s.
+Men generatoren kører så ca. 5600 o/min ved 8 m/s — langt over de 3200, den er
+målt ved. Sætter du flueben ved "Kun inden for de målte omdrejninger", er det
+bedste gear 2 og 10 Ω med ca. 79 kWh/år, og så løber rotoren hurtigere
+(spidserne over 80 m/s ved 9 m/s). Find ud af, hvor hurtigt generatoren tåler
+at køre, før I vælger.
+
 **Eksportér til Fusion** gemmer vingen som én `.json`-fil i `exports/`. Det er
 formatet, som YBlade v3 importerer: alle stationer med korde, vridning og hver
 stations eget tværsnit, så tykkelsen ændrer sig langs bladet ligesom i designet.
@@ -185,6 +202,7 @@ core/              beregningerne
   bem.py           BEM-beregneren
   analysis.py      ydelse, kobling til generatoren, styrke
   energy.py        energi pr. år ved en given gennemsnitsvind
+  tuning.py        søgning efter bedste gear og modstand
   generator.py     generator, gear og belastning
   export.py        eksport til CAD
 web/               brugerfladen

@@ -11,6 +11,7 @@ from .generator import (Generator, Drivetrain, operating_point, load_torque,
 
 WINDS = [3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0]
 CHART_WINDS = [4.0, 6.0, 8.0]
+START_WINDS = np.arange(2.0, 9.01, 0.25)   # where to look for the start wind
 # Fine at low tip speed ratio, where the torque curve dips and decides whether
 # the rotor gets going, coarser across the working range and out to runaway.
 TSR_GRID = np.concatenate([np.arange(0.0, 2.0, 0.25), np.arange(2.0, 14.01, 0.25)])
@@ -100,10 +101,23 @@ def _interp_crossing(xs, ys, level):
     return float(xs[0]) if ys[0] >= level else None
 
 
+def static_torque(design: Design, geom=None, winds=START_WINDS):
+    """Rotor torque at standstill against wind speed. Where it rises past the
+    drivetrain's breakaway torque is the wind the turbine starts in."""
+    pol = _polars(design)
+    geom = geom or blade_geometry(design)
+    return winds, np.array([bem.solve_rotor(pol, geom, v, 0.0, design.rho)["torque"] for v in winds])
+
+
+def start_wind(static, need):
+    """Weakest wind [m/s] whose standstill torque overcomes `need` [Nm], or
+    None if even the strongest wind in `static` does not."""
+    return _interp_crossing(*static, need)
+
+
 def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
     """Everything the UI shows after 'Beregn ydelse'."""
     progress = progress or (lambda f, m="": None)
-    pol = _polars(design)
     geom = blade_geometry(design)
     R = design.tip_radius
     curves = rotor_curves(design, progress=lambda f, m: progress(0.85 * f, f"rotor: {m}"), geom=geom)
@@ -146,9 +160,7 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
 
     # --- starting
     need = breakaway_torque(gen, drive)
-    fine = np.arange(2.0, 9.01, 0.25)
-    static = [bem.solve_rotor(pol, geom, v, 0.0, design.rho)["torque"] for v in fine]
-    start_wind = _interp_crossing(fine, static, need)
+    start = start_wind(static_torque(design, geom), need)
     reach = next((o["wind"] for o in operating if o["ok"] and o["starts"] and not o["trapped"]), None)
 
     # --- the resistor that would be best at each wind speed
@@ -185,7 +197,7 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
 
     progress(1.0, "færdig")
     return {"rotor": rotor, "operating": operating,
-            "start": {"torque_needed": float(need), "wind": start_wind, "wind_with_load": reach},
+            "start": {"torque_needed": float(need), "wind": start, "wind_with_load": reach},
             "best_load": loads, "structure": strength, "chart": chart,
             # for the energy over a year, which the page works out separately
             # (/api/energy) so the mean wind can change without a new analysis
