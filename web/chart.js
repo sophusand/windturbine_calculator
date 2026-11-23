@@ -67,7 +67,25 @@ function drawChart(canvas, opts) {
   const inLegend = series.filter(s => s.legend !== false);
   const legend = inLegend.length > 1;
   const padL = 58, padR = 12, padT = opts.title ? 24 : 12;
-  const padB = 42 + (legend ? 16 : 0);
+
+  // Legend entries go on as many lines as the width needs: one long line
+  // would run off the right edge of a narrow chart.
+  const LEGEND_LINE = 16;
+  const place = [];               // [x, line] per series in the legend
+  let lines = 0;
+  if (legend) {
+    ctx.font = '11px system-ui, sans-serif';
+    let lx = padL;
+    lines = 1;
+    series.forEach((s, i) => {
+      if (s.legend === false) return;
+      const w = 18 + ctx.measureText(s.label || `serie ${i + 1}`).width;
+      if (lx > padL && lx + w > cssW - padR) { lx = padL; lines += 1; }
+      place[i] = [lx, lines - 1];
+      lx += w + 16;
+    });
+  }
+  const padB = 42 + lines * LEGEND_LINE;
   const W = cssW - padL - padR;
   const H = cssH - padT - padB;
 
@@ -178,7 +196,7 @@ function drawChart(canvas, opts) {
   ctx.font = '12px system-ui, sans-serif';
   if (opts.xLabel) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(opts.xLabel, padL + W / 2, cssH - (legend ? 20 : 4));
+    ctx.fillText(opts.xLabel, padL + W / 2, cssH - 4 - lines * LEGEND_LINE);
   }
   if (opts.yLabel) {
     ctx.save();
@@ -197,12 +215,12 @@ function drawChart(canvas, opts) {
 
   // legend
   if (legend) {
-    let lx = padL;
-    const ly = cssH - 12;
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     series.forEach((s, i) => {
       if (s.legend === false) return;
+      let [lx, line] = place[i];
+      const ly = cssH - 12 - (lines - 1 - line) * LEGEND_LINE;
       const color = s.legendColor || s.color || CHART_COLORS[i % CHART_COLORS.length];
       ctx.fillStyle = color;
       if (s.pointsOnly) {
@@ -223,7 +241,6 @@ function drawChart(canvas, opts) {
       ctx.fillStyle = '#5b636d';
       const label = s.label || `serie ${i + 1}`;
       ctx.fillText(label, lx, ly - 2);
-      lx += ctx.measureText(label).width + 16;
     });
   }
 }

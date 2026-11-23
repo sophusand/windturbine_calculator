@@ -19,7 +19,7 @@ from core import export  # noqa: E402
 
 def api(path, payload=None):
     out = server.handle_api(path, payload or {})
-    return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain))
+    return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain, allow_nan=False))
 
 
 class Api(unittest.TestCase):
@@ -69,3 +69,43 @@ class Api(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameOriginOnly(unittest.TestCase):
+    """A POST from another web page must be refused before it does anything."""
+
+    @classmethod
+    def setUpClass(cls):
+        import threading
+        from http.server import ThreadingHTTPServer
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        cls._old_port, server.PORT = server.PORT, cls.port
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        server.PORT = cls._old_port
+
+    def post(self, headers):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", "/api/geometry", body=b"{}", headers=headers)
+        r = conn.getresponse()
+        r.read()
+        conn.close()
+        return r.status
+
+    def test_own_page(self):
+        self.assertEqual(self.post({"Content-Type": "application/json",
+                                    "Origin": f"http://localhost:{self.port}"}), 200)
+
+    def test_other_site(self):
+        self.assertEqual(self.post({"Content-Type": "application/json",
+                                    "Origin": "http://evil.example"}), 403)
+
+    def test_simple_cross_site_request(self):
+        # text/plain needs no CORS preflight, so it must be refused here
+        self.assertEqual(self.post({"Content-Type": "text/plain"}), 403)

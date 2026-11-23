@@ -51,10 +51,18 @@ class DefaultDesign(unittest.TestCase):
         curve = self.res["power_curve"]
         self.assertEqual([w for w, _ in curve], analysis.WINDS)
         for w, p in curve:
-            self.assertEqual(p, self.op[w]["power"] if self.op[w]["ok"] else 0.0)
-        e = energy.annual_energy(curve, 4.5)
-        self.assertAlmostEqual(e["kwh_year"], 117.4, delta=0.05 * 117.4)
-        self.assertAlmostEqual(e["mean_power"], 13.4, delta=0.05 * 13.4)
+            self.assertEqual(p, energy.delivered_power(self.op[w]))
+            self.assertEqual(p, self.op[w]["delivered_power"])
+        # 3 m/s has a working point but does not start from rest: it counts as 0
+        self.assertTrue(self.op[3.0]["ok"])
+        self.assertFalse(self.op[3.0]["starts"])
+        self.assertEqual(dict(curve)[3.0], 0.0)
+        # the current passes the 2 A limit between 8 and 9 m/s
+        cut = self.res["cutout"]
+        self.assertEqual(cut["reason"], "current")
+        self.assertAlmostEqual(cut["wind"], 8.36, delta=0.05)
+        e = energy.annual_energy(curve, 4.5, cut["wind"])
+        self.assertAlmostEqual(e["kwh_year"], 79.5, delta=0.05 * 79.5)
 
     def test_chart_data(self):
         chart = self.res["chart"]

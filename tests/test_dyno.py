@@ -91,7 +91,8 @@ class MadeUp(unittest.TestCase):
 
     def test_friction_never_negative(self):
         d = os.path.join(self.dir, "a_noload", "steps.csv")
-        rows = list(csv.reader(open(d)))
+        with open(d, newline='') as f:
+            rows = list(csv.reader(f))
         for r in rows[1:]:
             r[4] = str(0.05 - 0.01 * float(r[3]) / 1000.0)   # drag falling with speed
         with open(d, "w", newline="") as f:
@@ -104,6 +105,42 @@ class MadeUp(unittest.TestCase):
         for names in ([], ["a_noload"], ["c_2A"], ["../a_noload"], ["findes_ikke"]):
             with self.subTest(names=names), self.assertRaises(ValueError):
                 dyno.fit(names, self.dir)
+
+    def test_one_level_on_a_rounding_boundary_is_one_level(self):
+        # 0.25 A read as 0.249..0.251 must not pass as two levels (0.2 and 0.3)
+        d = os.path.join(self.dir, "d_quarter")
+        write_run(self.dir, "d_quarter", [0.0, 0.25])
+        with open(os.path.join(d, "steps.csv"), newline="") as f:
+            rows = list(csv.reader(f))
+        for k, r in enumerate(rows[1:]):
+            if float(r[1]) > 0:
+                r[6] = str(0.249 + 0.002 * (k % 2))
+                r[1] = ""              # an older run without target_A: measured currents only
+        with open(os.path.join(d, "steps.csv"), "w", newline="") as f:
+            csv.writer(f).writerows(rows)
+        with self.assertRaises(ValueError):
+            dyno.fit(["d_quarter"], self.dir)
+        self.assertEqual(dyno.current_levels([0.249, 0.251, 0.2502, 0.999], [np.nan] * 4), [0.25, 1.0])
+
+    def test_refuses_a_generator_that_cannot_exist(self):
+        # voltages that rise with the current give a negative resistance
+        d = os.path.join(self.dir, "e_odd")
+        write_run(self.dir, "e_odd", [0.0, 0.5, 1.0])
+        with open(os.path.join(d, "steps.csv"), newline="") as f:
+            rows = list(csv.reader(f))
+        for r in rows[1:]:
+            r[5] = str(float(r[5]) + 3.0 * float(r[6]) * (1.0 + float(r[3]) / 1000.0))
+        with open(os.path.join(d, "steps.csv"), "w", newline="") as f:
+            csv.writer(f).writerows(rows)
+        with self.assertRaisesRegex(ValueError, "ikke kan findes"):
+            dyno.fit(["e_odd"], self.dir)
+
+    def test_run_info_that_is_not_an_object(self):
+        with open(os.path.join(self.dir, "a_noload", "run_info.json"), "w") as f:
+            f.write("[1, 2, 3]")
+        names = [r["name"] for r in dyno.list_runs(self.dir)]
+        self.assertIn("a_noload", names)
+        self.assertEqual(len(names), 3)
 
     def test_list(self):
         runs = dyno.list_runs(self.dir)
@@ -119,7 +156,7 @@ class MadeUp(unittest.TestCase):
     def test_api(self):
         def api(path, payload):
             out = server.handle_api(path, payload)
-            return json.loads(json.dumps(out, default=server._plain))
+            return json.loads(json.dumps(out, default=server._plain, allow_nan=False))
         runs = api("/api/dyno/runs", {"folder": self.dir})
         self.assertEqual(runs["folder"], self.dir)
         self.assertEqual(len(runs["runs"]), 3)

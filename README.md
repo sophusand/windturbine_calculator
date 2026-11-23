@@ -37,8 +37,13 @@ vridning er formler, ikke tunge beregninger.
 
 **Energi pr. år** fordeler vinden efter en Rayleigh-fordeling — den man bruger,
 når man kun kender gennemsnitsvinden — og lægger effekten i hver vindhastighed
-sammen over et år. Under den laveste vind, møllen kører i, giver den 0, og over
-12 m/s regnes den som stoppet, fordi den skal stoppes i hård vind. Skyderen
+sammen over et år. Kun den effekt, møllen selv når op på fra stilstand, tæller
+med: i vind, hvor den ikke selv starter, giver den 0, og hvor belastningen
+holder den fast i stall, tæller den lave effekt, den bliver holdt på. Et
+vindstød kan få en mølle i gang, så den virkelige mølle får lidt mere end det.
+Møllen regnes som stoppet over 12 m/s, fordi den skal stoppes i hård vind, og
+allerede fra den vind, hvor strømmen når generatorens største strøm (feltet
+"Største strøm"), fordi ingen har kørt generatoren hårdere end det. Skyderen
 "Gennemsnitsvind" opdaterer tallet med det samme uden at regne rotoren om.
 Har I ikke målt vinden, er 4–5 m/s et rimeligt gæt for et åbent sted i Danmark;
 mellem bygninger er den lavere.
@@ -46,19 +51,20 @@ mellem bygninger er den lavere.
 **Find bedste gear og modstand** (under "Generator og drivlinje") afprøver
 361 kombinationer — gear 1,5 til 6 i trin på 0,25 og modstande fra E12-rækken
 mellem 2,2 og 68 Ω, så svaret er en modstand, du kan købe — og viser de fem, der
-giver mest energi pr. år ved den valgte gennemsnitsvind. En kombination tæller
-kun med, hvis strømmen holder sig under generatorens grænse (2 A) i al vind op
-til 9 m/s, og rotoren selv kan komme fra stilstand op på sit arbejdspunkt ved
-6 m/s. "Brug" sætter gear og modstand på skyderne og regner igen. Det tager et
-par sekunder, fordi rotoren kun regnes én gang.
+giver mest energi pr. år ved den valgte gennemsnitsvind. Energien regnes præcis
+som i "Energi pr. år", så et gear, der er for højt til at starte, eller en
+modstand, der trækker for meget strøm, får selv et lavt tal. Tabellen viser
+også, hvornår hver kombination starter og stopper. "Brug" sætter gear og
+modstand på skyderne og regner igen. Det tager et par sekunder, fordi rotoren
+kun regnes én gang.
 
-Til standardbladet er det bedste gear 5 og 22 Ω: ca. 143 kWh/år ved 4,5 m/s mod
-117 med 3:1 og 12 Ω, og højst 1,9 A, hvor 3:1 og 12 Ω når 2,2 A ved 9 m/s.
-Men generatoren kører så ca. 5600 o/min ved 8 m/s — langt over de 3200, den er
-målt ved. Sætter du flueben ved "Kun inden for de målte omdrejninger", er det
-bedste gear 2 og 10 Ω med ca. 79 kWh/år, og så løber rotoren hurtigere
-(spidserne over 80 m/s ved 9 m/s). Find ud af, hvor hurtigt generatoren tåler
-at køre, før I vælger.
+Til standardbladet ved 4,5 m/s giver 3:1 og 12 Ω ca. 80 kWh/år: strømmen når
+2 A ved 8,4 m/s, så møllen stopper dér. Det bedste er gear 5,25 og 33 Ω med ca.
+122 kWh/år; den starter først ved 4,1 m/s, men holder strømmen nede, så den
+kører til ca. 11,7 m/s. Generatoren kører så ca. 6200 o/min ved 8 m/s — langt
+over de 3200, den er målt ved. Sætter du flueben ved "Kun inden for de målte
+omdrejninger", er det bedste gear 2 og 12 Ω med ca. 69 kWh/år. Find ud af, hvor
+hurtigt generatoren tåler at køre, før I vælger.
 
 **Hent fra dyno-måling** (nederst under "Generatorkonstanter") tilpasser
 generatorens konstanter til jeres egne dynamometer-kørsler i
@@ -70,6 +76,8 @@ rammer de målte spændinger. **Brug disse** sætter dem ind i felterne og regne
 igen. Største strøm og "Målt op til" bliver den højeste strøm og de højeste
 omdrejninger i kørslerne, så appen markerer alt derover med rødt. Der skal være
 målinger ved 0 A og ved mindst to forskellige strømme over 0 A (fx 0,5 og 1 A).
+Giver tilpasningen en generator, der ikke kan findes — fx en negativ indre
+modstand — siger appen det i stedet for at bruge tallene.
 Friktionen tilpasses også, men bruges kun, hvis du sætter flueben ved
 "Brug også friktionen": vejecellens nulpunkt flyttede sig ca. ±0,03 Nm mellem
 niveauerne i oktober-kørslerne, lige så meget som selve friktionen. Appen
@@ -95,9 +103,9 @@ erstatter filen.
 og tryk **Sæt som reference**. Når du derefter ændrer noget og regner igen,
 vises referencens kurver stiplet i graferne for virkningsgrad, effekt og moment,
 og kortet "Sammenlignet med reference" viser de to side om side: effekt ved 4, 6
-og 8 m/s, startvind, energi pr. år, største strøm op til 9 m/s og spidshastighed
-ved 8 m/s med belastning, med forskellen i procent. Grøn er bedre, rød er
-dårligere; strøm og spidshastighed er kun røde, hvis de er over grænsen. Du kan
+og 8 m/s, startvind, energi pr. år, hvor møllen stopper ved strømgrænsen,
+største strøm før det og spidshastighed ved 8 m/s med belastning, med forskellen i procent. Grøn er bedre, rød er
+dårligere; spidshastigheden er rød, hvis den er over grænsen. Du kan
 også vælge et gemt design og trykke **Brug** — så regnes det først. Energi pr.
 år regnes for begge ved gennemsnitsvinden på skyderen. Referencen huskes i
 browseren, også når siden lukkes; **Fjern reference** sletter den.
@@ -251,8 +259,9 @@ cd "Q blade esay/vindmoelle-designer"
 
 Kør dem, før du ændrer noget i `core/`, og igen bagefter. Fejler en test, har
 ændringen flyttet tallene — det kan være meningen, men så skal testen rettes
-med vilje. Eksport-testen springes over, hvis YBlade v3 ikke ligger i
-`~/Desktop/Fysik Klubben/YBlade_v3`.
+med vilje. Testen, der læser eksporten med YBlade v3, springes over, hvis YBlade
+ikke ligger i `~/Desktop/Fysik Klubben/YBlade_v3`; ligger den et andet sted, så
+sæt `YBLADE_DIR` til mappen.
 
 ## Mappens indhold
 

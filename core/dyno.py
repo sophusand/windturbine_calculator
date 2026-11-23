@@ -78,6 +78,8 @@ def list_runs(folder=DEFAULT_RUNS_DIR):
                 info = json.load(f)
         except (OSError, ValueError):
             pass
+        if not isinstance(info, dict):
+            info = {}       # valid JSON, but not what the dyno program writes
         try:
             d = read_run(folder, name)
         except (OSError, ValueError, csv.Error):
@@ -98,6 +100,26 @@ def list_runs(folder=DEFAULT_RUNS_DIR):
     return runs
 
 
+LEVEL_GAP = 0.05   # A: currents closer than this belong to the same load level
+
+
+def current_levels(amps, target):
+    """The distinct load levels among loaded rows. The level the dyno was set
+    to (target_A) where the run has it; otherwise the measured currents grouped
+    with a tolerance, since the DL24P reading wanders by a few mA and rounding
+    would split a level that sits on a rounding boundary (0.25 A) in two."""
+    target = np.asarray(target, float)
+    amps = np.asarray(amps, float)
+    use = np.where(np.isfinite(target) & (target > LOADED), target, amps)
+    levels = []
+    for a in np.sort(use):
+        if not levels or a - levels[-1][-1] > LEVEL_GAP:
+            levels.append([a])
+        else:
+            levels[-1].append(a)
+    return [round(float(np.mean(g)), 2) for g in levels]
+
+
 def fit(names, folder=DEFAULT_RUNS_DIR):
     """Least-squares fit of the generator to the valid rows of the runs named.
 
@@ -109,13 +131,13 @@ def fit(names, folder=DEFAULT_RUNS_DIR):
     if not names:
         raise ValueError("vælg mindst én kørsel")
     runs = [read_run(folder, n) for n in names]
-    rpm, torque, volts, amps = (np.concatenate([r[k] for r in runs])
-                                for k in ("rpm", "torque", "voltage", "current"))
+    rpm, torque, volts, amps, target = (np.concatenate([r[k] for r in runs])
+                                        for k in ("rpm", "torque", "voltage", "current", "target"))
     if not len(rpm):
         raise ValueError("de valgte kørsler har ingen gyldige målinger")
     n = rpm / 1000.0
     on = amps > LOADED
-    levels = sorted({round(float(a), 1) for a in amps[on]})
+    levels = current_levels(amps[on], target[on])
     if not (~on).any():
         raise ValueError("der skal være målinger uden belastning (0 A) for at finde tomgangsspændingen")
     if len(levels) < 2:
@@ -128,6 +150,14 @@ def fit(names, folder=DEFAULT_RUNS_DIR):
         raise ValueError("målingerne er for ens til at bestemme alle fem konstanter")
     (ke, vd0, vd1, r0, r1), *_ = np.linalg.lstsq(A, volts, rcond=None)
     err = A @ np.array([ke, vd0, vd1, r0, r1]) - volts
+    # A fit can match the points and still be no generator: with too little
+    # spread in the currents, the resistance and the voltage drop trade off.
+    n_top = float(n.max())
+    if ke <= 0 or r0 < 0 or r0 + r1 * n_top < 0 or vd0 + vd1 < 0:
+        raise ValueError(
+            f"tilpasningen giver en generator, der ikke kan findes (ke {ke:.2f} V pr. 1000 o/min, "
+            f"indre modstand {r0:.2f} Ω + {r1:.2f} Ω pr. 1000 o/min, spændingsfald {vd0 + vd1:.2f} V). "
+            f"Mål ved flere forskellige strømme, fx 0,5, 1, 1,5 og 2 A")
 
     # Friction from the no-load rows, kept from going negative: the zero
     # drift easily makes a plain fit slope downwards, which no bearing does.

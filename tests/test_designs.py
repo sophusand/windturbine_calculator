@@ -19,7 +19,7 @@ from core.generator import Generator, Drivetrain  # noqa: E402
 
 def api(path, payload=None):
     out = server.handle_api(path, payload or {})
-    return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain))
+    return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain, allow_nan=False))
 
 
 def sample(name="bred vinge"):

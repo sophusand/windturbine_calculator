@@ -141,6 +141,9 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
         free = operating_point(c["rpm"], c["torque"], gen, drive, open_circuit=True)["working"]
         w = op["working"]
         row = {"wind": v, "starts": op["starts"], "trapped": op["trapped"], "ok": w is not None}
+        if op["reached"]:
+            row.update({"reached_power": op["reached"]["power"],
+                        "reached_current": op["reached"]["current"]})
         if w:
             wind_power = 0.5 * design.rho * design.swept_area * v ** 3
             row.update(w)
@@ -152,6 +155,9 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
                 "over_current": bool(w["current"] > gen.max_current),
                 "beyond_tested": bool(w["gen_rpm"] > gen.tested_rpm),
             })
+        # what it settles at from rest, which is what the energy over a year counts
+        row["delivered_power"] = energy.delivered_power(row)
+        row["delivered_current"] = energy.delivered_current(row)
         if free:
             row.update({"free_rpm": free["rotor_rpm"],
                         "free_tip_speed": free["rotor_rpm"] * 2 * np.pi / 60 * R,
@@ -202,6 +208,7 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
             # for the energy over a year, which the page works out separately
             # (/api/energy) so the mean wind can change without a new analysis
             "power_curve": energy.power_curve(operating),
+            "cutout": dict(zip(("wind", "reason"), energy.cutout_wind(operating, gen.max_current))),
             "cl_ref": geom["cl_ref"], "limits": {"tip_speed": SAFE_TIP_SPEED}}
 
 

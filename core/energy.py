@@ -14,16 +14,59 @@ import numpy as np
 HOURS_PER_YEAR = 8760.0
 DEFAULT_MEAN_WIND = 4.5     # m/s, a fair guess for an open site in Denmark
 # The app tells you to stop the turbine in hard wind, so above this it makes
-# nothing. It is also the highest wind the analysis covers.
+# nothing. It is also the highest wind the analysis covers. It stops earlier
+# where the current passes the generator's limit (cutout_wind).
 STOP_WIND = 12.0
 STEP = 0.01                 # m/s, integration grid
 BIN = 1.0                   # m/s, width of the bars in the chart
 
 
+def delivered_power(row):
+    """Power [W] the turbine settles at in steady wind when it starts from rest:
+    its working point if it gets there by itself, the low point the load holds
+    it at if it is trapped in stall, and nothing if it cannot start at all.
+
+    A gust can lift a trapped rotor onto its working point, and a spinning rotor
+    keeps turning in wind it could not start in, so real wind gives somewhat
+    more. Counting only what it reaches from rest keeps the energy figure from
+    rewarding a gear that is too high to get going.
+    """
+    if not row.get("ok") or not row.get("starts"):
+        return 0.0
+    if row.get("trapped"):
+        return float(row.get("reached_power") or 0.0)
+    return float(row["power"])
+
+
+def delivered_current(row):
+    if not row.get("ok") or not row.get("starts"):
+        return 0.0
+    if row.get("trapped"):
+        return float(row.get("reached_current") or 0.0)
+    return float(row["current"])
+
+
 def power_curve(operating):
-    """[[wind, electrical power]] from analyse()'s operating points, with 0
-    where there is no working point."""
-    return [[float(o["wind"]), float(o["power"]) if o.get("ok") else 0.0] for o in operating]
+    """[[wind, electrical power]] from operating points (analyse() rows, or
+    rows with the same keys), as delivered_power() counts it."""
+    return [[float(o["wind"]), delivered_power(o)] for o in operating]
+
+
+def cutout_wind(operating, max_current):
+    """Wind [m/s] at which the current passes the generator's limit (linear
+    between the analysed winds), or STOP_WIND if it never does. Above it the
+    turbine counts as stopped: nobody has run the generator harder than that.
+    Returns (wind, reason) with reason "current" or "wind"."""
+    pts = sorted((float(o["wind"]), delivered_current(o)) for o in operating)
+    for (w0, i0), (w1, i1) in zip(pts, pts[1:]):
+        if w0 >= STOP_WIND:
+            break
+        if i0 > max_current:
+            return w0, "current"
+        if i1 > max_current:
+            w = w0 + (max_current - i0) / (i1 - i0) * (w1 - w0)
+            return (w, "current") if w < STOP_WIND else (STOP_WIND, "wind")
+    return STOP_WIND, "wind"
 
 
 def rayleigh(v, mean_wind):
@@ -53,8 +96,14 @@ def annual_energy(curve, mean_wind=DEFAULT_MEAN_WIND, stop_wind=STOP_WIND):
     """kWh per year, mean power and hours producing, plus energy per 1 m/s
     wind bin for the chart."""
     mean_wind = float(mean_wind)
-    if not np.isfinite(mean_wind) or mean_wind <= 0.0:
-        raise ValueError("gennemsnitsvinden skal være over 0 m/s")
+    if not np.isfinite(mean_wind) or not 0.5 <= mean_wind <= 20.0:
+        raise ValueError("gennemsnitsvinden skal være mellem 0,5 og 20 m/s")
+    stop_wind = float(stop_wind)
+    if not np.isfinite(stop_wind) or not 0.0 < stop_wind <= STOP_WIND:
+        raise ValueError(f"stopvinden skal være mellem 0 og {STOP_WIND:g} m/s")
+    for w, pw in curve:
+        if not (np.isfinite(float(w)) and np.isfinite(float(pw))) or abs(float(pw)) > 1e6:
+            raise ValueError("effektkurven indeholder ugyldige tal")
     # midpoints of a fine grid: the power steps up at the lowest working wind,
     # which the trapezoid rule would smear over a whole step
     edges = np.arange(0.0, stop_wind + STEP / 2, STEP)

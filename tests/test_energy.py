@@ -83,14 +83,41 @@ class AnnualEnergy(unittest.TestCase):
                 energy.annual_energy([[3.0, 1.0]], vm)
 
     def test_power_curve_from_operating(self):
-        ops = [{"wind": 3.0, "ok": False}, {"wind": 4.0, "ok": True, "power": 5.0}]
-        self.assertEqual(energy.power_curve(ops), [[3.0, 0.0], [4.0, 5.0]])
+        ops = [{"wind": 3.0, "ok": False},
+               {"wind": 3.5, "ok": True, "starts": False, "trapped": False, "power": 2.0, "current": 0.3},
+               {"wind": 4.0, "ok": True, "starts": True, "trapped": True, "power": 5.0, "current": 0.6,
+                "reached_power": 0.5, "reached_current": 0.1},
+               {"wind": 5.0, "ok": True, "starts": True, "trapped": False, "power": 9.0, "current": 0.9}]
+        # no working point, does not start, trapped at its low point, working point
+        self.assertEqual(energy.power_curve(ops), [[3.0, 0.0], [3.5, 0.0], [4.0, 0.5], [5.0, 9.0]])
+
+    def test_cutout_at_the_current_limit(self):
+        ops = [{"wind": w, "ok": True, "starts": True, "trapped": False, "power": 1.0, "current": i}
+               for w, i in ((6.0, 1.0), (8.0, 1.9), (9.0, 2.2), (12.0, 3.0))]
+        wind, why = energy.cutout_wind(ops, 2.0)
+        self.assertEqual(why, "current")
+        self.assertAlmostEqual(wind, 8.0 + 0.1 / 0.3)
+        self.assertEqual(energy.cutout_wind(ops, 5.0), (energy.STOP_WIND, "wind"))
+        self.assertEqual(energy.cutout_wind(ops, 0.5), (6.0, "current"))
+
+    def test_nothing_after_the_stop(self):
+        curve = [[3.0, 1.0], [12.0, 100.0]]
+        full = energy.annual_energy(curve, 6.0)
+        cut = energy.annual_energy(curve, 6.0, 8.0)
+        self.assertLess(cut["kwh_year"], full["kwh_year"])
+        self.assertEqual(sum(b["kwh"] for b in cut["bins"] if b["from"] >= 8.0), 0.0)
 
 
 class Api(unittest.TestCase):
     def api(self, payload):
         out = server.handle_api("/api/energy", payload)
-        return json.loads(json.dumps(out, default=server._plain))
+        return json.loads(json.dumps(out, default=server._plain, allow_nan=False))
+
+    def test_out_of_range_is_an_error_not_infinity(self):
+        self.assertIn("error", self.api({"power_curve": [[3, 1e308], [12, 1e308]], "mean_wind": 5}))
+        self.assertIn("error", self.api({"power_curve": [[3, 1.0], [12, 9.0]], "mean_wind": 1e-200}))
+        self.assertIn("error", self.api({"power_curve": [[3, 1.0], [12, 9.0]], "mean_wind": 5,
+                                         "stop_wind": 30}))
 
     def test_energy(self):
         out = self.api({"power_curve": [[3.0, 1.0], [12.0, 100.0]], "mean_wind": 5})

@@ -152,7 +152,7 @@ th:first-child, td:first-child { text-align: left; }
 th { color: var(--muted); font-weight: 600; font-size: 12px;
      text-transform: uppercase; letter-spacing: .03em; }
 /* units keep their own case: uppercasing turns mNm into MNM */
-th .u { text-transform: none; letter-spacing: 0; font-weight: 400; }
+th .u { text-transform: none; letter-spacing: 0; font-weight: 400; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: none; }
 td.good { color: var(--accent); font-weight: 600; }
 td.bad { color: var(--bad); font-weight: 600; }

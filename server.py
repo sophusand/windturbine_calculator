@@ -239,8 +239,9 @@ def handle_api(path, payload):
         # mean-wind slider moves
         try:
             return energy.annual_energy(payload.get("power_curve") or [],
-                                        payload.get("mean_wind", energy.DEFAULT_MEAN_WIND))
-        except (TypeError, ValueError) as e:
+                                        payload.get("mean_wind", energy.DEFAULT_MEAN_WIND),
+                                        payload.get("stop_wind", energy.STOP_WIND))
+        except (TypeError, ValueError, ArithmeticError) as e:
             return {"error": str(e)}
 
     if path == "/api/measured":
@@ -305,7 +306,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body, content_type="application/json; charset=utf-8"):
         if isinstance(body, (dict, list)):
-            body = json.dumps(body, ensure_ascii=False, default=_plain).encode("utf-8")
+            # allow_nan=False: the browser's JSON.parse refuses NaN and Infinity,
+            # so a non-finite number must fail here, loudly, not in the page
+            body = json.dumps(body, ensure_ascii=False, default=_plain, allow_nan=False).encode("utf-8")
         elif isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(code)
@@ -323,6 +326,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, {"error": traceback.format_exc(limit=3)})
             return
 
+        if path == "/favicon.ico":
+            self.send_response(204)     # no icon; saying so keeps the browser console clean
+            self.end_headers()
+            return
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         full = os.path.normpath(os.path.join(HERE, "web", rel))
         if not full.startswith(os.path.join(HERE, "web")) or not os.path.isfile(full):
@@ -335,8 +342,22 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             self._send(200, f.read(), ctype)
 
+    def _from_elsewhere(self):
+        """True for a request another web page sent. Every POST here changes
+        something (saves a design, writes an export, asks Claude), and any page
+        open in the browser can send a plain cross-site POST to localhost."""
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+            return True
+        # the page always sends JSON; a form or a "simple" cross-site request cannot
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        return ctype != "application/json"
+
     def do_POST(self):
         path = urlparse(self.path).path
+        if self._from_elsewhere():
+            self._send(403, {"error": "afvist: forespørgslen kom ikke fra appens egen side"})
+            return
         length = int(self.headers.get("Content-Length") or 0)
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")

@@ -11,13 +11,13 @@ can be opened too, but it only gives the blade back: the generator and the
 load were never written to it.
 """
 import json
-import math
 import os
 import unicodedata
 from dataclasses import asdict, fields
 from datetime import datetime
 
 from . import energy, export, measured
+from .numbers import finite
 from .design import Design
 from .generator import Generator, Drivetrain
 
@@ -61,18 +61,6 @@ def _path(folder, name):
     return path
 
 
-def _finite(value, what):
-    if isinstance(value, bool):
-        raise ValueError(f"{what} skal være et tal")
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{what} skal være et tal, ikke {value!r}")
-    if not math.isfinite(v):
-        raise ValueError(f"{what} skal være et tal, ikke {value!r}")
-    return v
-
-
 def _clean(cls, d, what):
     """A complete, valid set of fields for one of the dataclasses: missing
     fields get their default, unknown ones are dropped."""
@@ -87,7 +75,7 @@ def _clean(cls, d, what):
         if isinstance(f.default, str):
             out[f.name] = str(d[f.name])
         else:
-            out[f.name] = _finite(d[f.name], f"{what}.{f.name}")
+            out[f.name] = finite(d[f.name], f"{what}.{f.name}")
     return asdict(cls.from_dict(out))
 
 
@@ -96,7 +84,7 @@ def normalise(data):
     if not isinstance(data, dict):
         raise ValueError("Designet skal være et JSON-objekt")
     mean_wind = data.get("mean_wind")
-    mean_wind = energy.DEFAULT_MEAN_WIND if mean_wind is None else _finite(mean_wind, "mean_wind")
+    mean_wind = energy.DEFAULT_MEAN_WIND if mean_wind is None else finite(mean_wind, "mean_wind")
     if mean_wind <= 0.0:
         raise ValueError("Gennemsnitsvinden skal være over 0 m/s")
     measurements = measured.clean(data.get("measurements"))

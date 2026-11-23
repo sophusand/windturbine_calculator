@@ -1,7 +1,8 @@
 """
-The search for the best gear and load on the default design: that what it
-returns keeps the limits, that what it throws out really breaks them, and that
-its numbers are the ones the full analysis gives for the same setting.
+The search for the best gear and load on the default design: that it ranks
+the whole grid by the same energy the page shows, that winds the rotor cannot
+reach from rest are not credited, and that its numbers are the ones the full
+analysis gives for the same setting.
 """
 import json
 import os
@@ -52,57 +53,54 @@ class DefaultDesign(unittest.TestCase):
     def test_best_combination(self):
         # pinned like test_analysis: a change here should be deliberate
         best = self.res["best"][0]
-        self.assertEqual((best["gear_ratio"], best["load_ohm"]), (5.0, 22.0))
-        self.assertAlmostEqual(best["kwh_year"], 142.7, delta=0.05 * 142.7)
+        self.assertEqual((best["gear_ratio"], best["load_ohm"]), (5.25, 33.0))
+        self.assertAlmostEqual(best["kwh_year"], 122.4, delta=0.05 * 122.4)
         # the generator runs well above what it was tested at
         self.assertTrue(best["beyond_tested"])
 
-    def test_best_keep_the_limits(self):
-        for c in self.res["best"]:
-            ops = self.ops(c["gear_ratio"], c["load_ohm"])
-            for v, op in ops.items():
-                if v <= tuning.CURRENT_WIND and op["working"]:
-                    self.assertLessEqual(op["working"]["current"], self.gen.max_current, (c, v))
-            six = ops[6.0]
-            self.assertTrue(six["starts"] and six["working"] and not six["trapped"], c)
+    def test_grid_maximum(self):
+        # every combination is ranked, none thrown out: the top is the grid's maximum
+        top = max(tuning.evaluate(self.design, self.gen,
+                                  Drivetrain(g, self.drive.gear_efficiency, self.drive.bearing_friction, o),
+                                  self.curves, self.static, 4.5)["kwh_year"]
+                  for g in tuning.GEARS for o in tuning.LOADS)
+        self.assertAlmostEqual(self.res["best"][0]["kwh_year"], top, places=9)
+        self.assertEqual(self.res["passed"], self.res["tried"])
 
-    def test_nothing_better_was_thrown_away_wrongly(self):
-        # brute force over the grid with the limits written out again
-        best = self.res["best"][0]["kwh_year"]
-        for g in tuning.GEARS:
-            for ohm in tuning.LOADS:
-                ops = self.ops(g, ohm)
-                curve = [[v, op["working"]["power"] if op["working"] else 0.0] for v, op in ops.items()]
-                kwh = energy.annual_energy(curve, 4.5)["kwh_year"]
-                if kwh <= best + 1e-9:
-                    continue
-                over = any(op["working"] and op["working"]["current"] > self.gen.max_current
-                           for v, op in ops.items() if v <= tuning.CURRENT_WIND)
-                six = ops[6.0]
-                stuck = not (six["starts"] and six["working"] and not six["trapped"])
-                self.assertTrue(over or stuck, (g, ohm, kwh))
+    def test_trapped_winds_are_not_credited(self):
+        # the old winner, gear 5 and 22 ohm, is held in stall from rest at 4.5 m/s
+        ops = self.ops(5.0, 22.0)
+        self.assertTrue(ops[4.5]["trapped"])
+        c = tuning.evaluate(self.design, self.gen, Drivetrain(5.0, self.drive.gear_efficiency,
+                            self.drive.bearing_friction, 22.0), self.curves, self.static, 4.5)
+        self.assertLess(c["kwh_year"], 125.0)       # 143 when the trapped winds counted
+        self.assertEqual(c["power"]["4"], 0.0)      # does not start at 4 m/s
 
     def test_matches_full_analysis(self):
         # the default setting, 3:1 and 12 ohm, is in the grid
         cur = self.res["current"]
         res = analysis.analyse(self.design, self.gen, self.drive)
         op = {o["wind"]: o for o in res["operating"]}
-        self.assertAlmostEqual(cur["kwh_year"],
-                               energy.annual_energy(res["power_curve"], 4.5)["kwh_year"], places=9)
+        self.assertAlmostEqual(cur["kwh_year"], energy.annual_energy(
+            res["power_curve"], 4.5, res["cutout"]["wind"])["kwh_year"], places=9)
+        self.assertAlmostEqual(cur["stop_wind"], res["cutout"]["wind"], places=9)
         for v in tuning.REPORT_WINDS:
-            self.assertAlmostEqual(cur["power"][f"{v:g}"], op[v]["power"], places=9)
+            self.assertAlmostEqual(cur["power"][f"{v:g}"], op[v]["delivered_power"], places=9)
         self.assertAlmostEqual(cur["start_wind"], res["start"]["wind"], places=9)
         self.assertAlmostEqual(cur["gen_rpm_8"], op[8.0]["gen_rpm"], places=9)
 
-    def test_default_setting_draws_too_much_current(self):
-        # at 9 m/s the default 12 ohm takes about 2.2 A
+    def test_default_setting_stops_at_the_current_limit(self):
+        # with 12 ohm the current reaches 2 A between 8 and 9 m/s
         cur = self.res["current"]
-        self.assertEqual(cur["rejected"], ["current"])
-        self.assertGreater(cur["max_current"], self.gen.max_current)
+        self.assertEqual(cur["stop_reason"], "current")
+        self.assertAlmostEqual(cur["stop_wind"], 8.36, delta=0.05)
+        self.assertLessEqual(cur["max_current"], self.gen.max_current)
+        self.assertFalse(self.res["current_in_best"])
 
     def test_within_tested_rpm(self):
         res = self.search(within_tested=True)
-        self.assertGreater(res["rejected"]["rpm"], 0)
+        self.assertGreater(res["too_fast"], 0)
+        self.assertEqual(res["passed"] + res["too_fast"], res["tried"])
         for c in res["best"]:
             self.assertLessEqual(c["gen_rpm_8"], self.gen.tested_rpm)
             self.assertFalse(c["beyond_tested"])
@@ -112,7 +110,7 @@ class DefaultDesign(unittest.TestCase):
 class Api(unittest.TestCase):
     def api(self, path, payload=None):
         out = server.handle_api(path, payload or {})
-        return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain))
+        return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain, allow_nan=False))
 
     def test_tuning_job(self):
         jid = self.api("/api/tuning", {"mean_wind": 5.0})["job"]

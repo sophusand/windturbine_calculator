@@ -18,7 +18,7 @@ from core.generator import Generator, Drivetrain  # noqa: E402
 
 def api(path, payload=None):
     out = server.handle_api(path, payload or {})
-    return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain))
+    return json.loads(json.dumps(out, ensure_ascii=False, default=server._plain, allow_nan=False))
 
 
 # a made-up power curve: no working point at 3 m/s, then 1, 2, 10 and 20 W
@@ -127,7 +127,7 @@ class Api(unittest.TestCase):
     def setUpClass(cls):
         res = analysis.analyse(Design(), Generator(), Drivetrain())
         # what the page holds: the analysis after the server's JSON encoding
-        cls.operating = json.loads(json.dumps(res["operating"], default=server._plain))
+        cls.operating = json.loads(json.dumps(res["operating"], default=server._plain, allow_nan=False))
 
     def test_against_a_real_analysis(self):
         at = {o["wind"]: o for o in self.operating if o["ok"]}

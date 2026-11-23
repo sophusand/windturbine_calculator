@@ -40,6 +40,8 @@ const api = async (path, body) => {
   return res.json();
 };
 const fix = (v, d) => (v === null || v === undefined || !Number.isFinite(v)) ? '—' : v.toFixed(d);
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /* ------------------------------------------------------------ state <-> form */
 
@@ -220,7 +222,9 @@ function renderRotor(result) {
 /* Also redrawn when the measurements change, which needs no new analysis. */
 function drawPowerChart(result) {
   const rotorPts = r => r.rotor.filter(o => o.wind <= 8).map(o => [o.wind, o.power_max]);
-  const elecPts = r => r.operating.filter(o => o.ok && o.wind <= 8).map(o => [o.wind, o.power]);
+  // what the turbine delivers from rest, as the energy box counts it
+  const elecPts = r => r.operating.filter(o => o.ok && o.wind <= 8)
+    .map(o => [o.wind, o.delivered_power !== undefined ? o.delivered_power : o.power]);
   const ref = reference ? reference.result : null;
   drawChart($('chart-power'), {
     title: 'Effekt',
@@ -359,11 +363,12 @@ async function updateEnergy() {
   if (!lastAnalysis) return;
   const seq = ++energySeq;
   const e = await api('/api/energy', { power_curve: lastAnalysis.power_curve,
-                                       mean_wind: +$('mean_wind').value });
+                                       mean_wind: +$('mean_wind').value,
+                                       stop_wind: lastAnalysis.cutout.wind });
   if (seq !== energySeq) return;  // the slider has moved on since
   if (e.error) {
     $('energy-out').hidden = false;
-    $('energy-warn').innerHTML = `<p class="warn">${e.error}</p>`;
+    $('energy-warn').innerHTML = `<p class="warn">${esc(e.error)}</p>`;
     return;
   }
   lastEnergy = e;
@@ -380,32 +385,27 @@ function renderEnergy(e, result) {
     `<div class="x">middeleffekt ${fix(e.mean_power, 1)} W</div>`;
 
   $('energy-out').hidden = false;
+  const byCurrent = result.cutout.reason === 'current';
   $('energy-note').innerHTML =
     `Vinden er fordelt efter en Rayleigh-fordeling med gennemsnit ${e.mean_wind.toFixed(1)} m/s. ` +
-    `Mellem vindhastighederne i tabellen er effekten læst af på en ret linje, og under den ` +
-    `laveste vind, møllen kører i, er den sat til 0. Så producerer møllen i ca. ` +
-    `${hours(e.hours_producing)} timer om året. <b>Over ${e.stop_wind.toFixed(0)} m/s regnes møllen som ` +
-    `stoppet</b> — stop den i hård vind — så den vind giver ingen energi ` +
-    `(ca. ${hours(e.hours_stopped)} timer om året). Den virkelige mølle giver nok 10–25 % mindre.`;
+    `Mellem vindhastighederne i tabellen er effekten læst af på en ret linje. Kun den effekt, ` +
+    `møllen selv når op på fra stilstand, tæller med: i vind, hvor den ikke selv starter, giver ` +
+    `den 0. Så producerer møllen i ca. ${hours(e.hours_producing)} timer om året. ` +
+    (byCurrent
+      ? `<b>Fra ${e.stop_wind.toFixed(1)} m/s regnes møllen som stoppet</b>, fordi strømmen der ` +
+        `når ${(+$('max_current').value).toFixed(1)} A — mere end generatoren er afprøvet med. `
+      : `<b>Over ${e.stop_wind.toFixed(0)} m/s regnes møllen som stoppet</b> — stop den i hård vind. `) +
+    `Den vind giver ingen energi (ca. ${hours(e.hours_stopped)} timer om året). ` +
+    `Den virkelige mølle giver nok 10–25 % mindre.`;
   drawChart($('chart-energy'), {
     title: 'Energi pr. år fordelt på vindhastighed',
     series: [{ label: 'kWh/år', points: e.bins.map(b => [b.wind, b.kwh]), barWidth: 1 }],
     xLabel: 'vindhastighed (m/s)', yLabel: 'energi (kWh/år)', yZero: true,
   });
-
-  // energy from wind where the generator runs above its tested current
-  let warn = '';
-  const over = result.operating.find(o => o.ok && o.over_current && o.wind <= e.stop_wind);
-  if (over) {
-    const from = Math.floor(over.wind);
-    const part = e.bins.filter(b => b.from >= from).reduce((a, b) => a + b.kwh, 0);
-    if (part > 0) {
-      warn = `<p class="warn">Fra ca. ${from} m/s er strømmen højere, end generatoren er ` +
-             `afprøvet med (rød i tabellen). ${fix(part, part < 10 ? 1 : 0)} kWh af årets energi ` +
-             `(${fix(kwh > 0 ? part / kwh * 100 : 0, 0)} %) kommer fra den vind og er derfor usikker.</p>`;
-    }
-  }
-  $('energy-warn').innerHTML = warn;
+  $('energy-warn').innerHTML = byCurrent
+    ? `<p class="warn">Strømgrænsen koster energi: en højere modstand eller et lavere gear holder ` +
+      `strømmen nede, så møllen kan køre i stærkere vind. "Find bedste gear og modstand" afprøver det.</p>`
+    : '';
 }
 
 function renderStructure(result) {
@@ -451,7 +451,6 @@ const MEASURED_COLOR = '#33405c';
 const MEASURE_KEYS = ['wind', 'power', 'current'];
 let measureRows = [];      // the table as typed, so a half-written row stays put
 let lastMeasured = null;
-let lastDrive = null;      // gear and load of the analysis the comparison is against
 let measureTimer = null;
 let measureSeq = 0;
 
@@ -578,8 +577,8 @@ function fillMeasured() {
     const left = res.points.length - res.used;
     out.innerHTML = `<div class="summary-grid">${stats}</div>` +
       `<p class="note">Den beregnede effekt er læst af på en ret linje mellem vindhastighederne ` +
-      `i tabellen ovenfor` + (lastDrive ? `, med gear ${lastDrive.gear_ratio.toFixed(2)} og ` +
-      `${lastDrive.load_ohm.toFixed(1)} Ω — er målingerne lavet med noget andet, passer ` +
+      `i tabellen ovenfor` + (lastBody ? `, med gear ${lastBody.drivetrain.gear_ratio.toFixed(2)} og ` +
+      `${lastBody.drivetrain.load_ohm.toFixed(1)} Ω — er målingerne lavet med noget andet, passer ` +
       `sammenligningen ikke` : '') + `. Appen regner med, at den rigtige mølle giver 10–25 % ` +
       `mindre end beregnet, altså 75–90 %.` +
       (left ? ` ${left} ${left === 1 ? 'måling er' : 'målinger er'} ikke med i gennemsnittet, ` +
@@ -614,17 +613,14 @@ const sameSetting = c =>
 
 function renderTuning(res) {
   const lim = res.limits;
-  const rej = res.rejected;
   const range = a => `${Math.min(...a)}–${Math.max(...a)}`;
   let note =
     `${res.tried} kombinationer af gear ${range(res.gears)} og modstand ${range(res.loads)} Ω ` +
-    `er afprøvet på bladet, som det så ud, da du trykkede. Kravene: strømmen er højst ` +
-    `${lim.max_current.toFixed(1)} A i al vind op til ${lim.current_wind.toFixed(0)} m/s, og ` +
-    `rotoren kommer selv fra stilstand op på sit arbejdspunkt ved ${lim.start_wind.toFixed(0)} m/s` +
-    (res.within_tested ? `, og generatoren kører højst ${lim.tested_rpm.toFixed(0)} o/min ved 8 m/s` : '') +
-    `. ${res.passed} kombinationer holder (${rej.current} gav for meget strøm, ` +
-    `${rej.start} kom ikke selv i gang` + (res.within_tested ? `, ${rej.rpm} kørte for hurtigt` : '') +
-    `). Sorteret efter energi pr. år ved ${res.mean_wind.toFixed(1)} m/s gennemsnitsvind.`;
+    `er afprøvet på bladet, som det så ud, da du trykkede, og sorteret efter energi pr. år ved ` +
+    `${res.mean_wind.toFixed(1)} m/s gennemsnitsvind — regnet som i boksen "Energi pr. år": kun ` +
+    `det, møllen selv når op på, og stoppet når strømmen passerer ${lim.max_current.toFixed(1)} A.` +
+    (res.within_tested ? ` ${res.too_fast} kombinationer er sorteret fra, fordi generatoren ville ` +
+                         `køre over ${lim.tested_rpm.toFixed(0)} o/min ved 8 m/s.` : '');
   $('tuning-note').textContent = note;
 
   const kwh = v => fix(v, v < 10 ? 1 : 0);
@@ -632,36 +628,38 @@ function renderTuning(res) {
     const inUse = sameSetting(c);
     const action = inUse ? '<span class="badge ok">i brug</span>'
       : `<button data-gear="${c.gear_ratio}" data-load="${c.load_ohm}">Brug</button>`;
+    const stop = c.stop_reason === 'current' ? fix(c.stop_wind, 1) : '—';
     return `<tr><td>${label}</td><td>${c.gear_ratio.toFixed(2)}</td><td>${c.load_ohm.toFixed(1)}</td>` +
            `<td>${kwh(c.kwh_year)}</td>` +
            ['4', '6', '8'].map(v => `<td>${fix(c.power[v], 1)}</td>`).join('') +
-           `<td>${fix(c.start_wind, 1)}</td>` +
-           `<td class="${c.max_current > lim.max_current ? 'bad' : ''}">${c.max_current.toFixed(2)}</td>` +
+           `<td>${fix(c.start_wind, 1)}</td><td>${stop}</td>` +
+           `<td>${c.max_current.toFixed(2)}</td>` +
            `<td class="${c.beyond_tested ? 'bad' : ''}">${fix(c.gen_rpm_8, 0)}</td>` +
            `<td class="${c.fast_tip ? 'bad' : ''}">${c.tip_speed.toFixed(0)}</td>` +
            `<td>${action}</td></tr>`;
   };
   const body = res.best.map((c, i) => row(c, `${i + 1}`)).join('');
   const cur = res.current;
-  const why = { current: 'for meget strøm', start: `starter ikke selv ved ${lim.start_wind.toFixed(0)} m/s`,
-                rpm: 'generatoren kører for hurtigt' };
-  const curLabel = sameSetting(cur) ? 'nu' : 'før';
+  // the setting on the sliders is marked "i brug" in place when it is among the best
+  const curRow = res.current_in_best ? '' : row(cur, sameSetting(cur) ? 'nu' : 'før');
 
   let html = res.best.length ? '' :
-    `<p class="warn">Ingen kombination holder kravene for dette blad. Prøv et andet blad, ` +
-    `eller fjern fluebenet ved "Kun inden for de målte omdrejninger".</p>`;
+    `<p class="warn">Ingen kombination holder sig under de målte omdrejninger for dette blad. ` +
+    `Fjern fluebenet ved "Kun inden for de målte omdrejninger" for at se dem alle.</p>`;
   html +=
     `<div class="table-scroll"><table><thead><tr><th>#</th><th>Gear</th><th>Modstand <span class="u">(Ω)</span></th>` +
     `<th>Energi <span class="u">(kWh/år)</span></th><th>4 m/s <span class="u">(W)</span></th>` +
     `<th>6 m/s <span class="u">(W)</span></th><th>8 m/s <span class="u">(W)</span></th>` +
-    `<th>Starter <span class="u">(m/s)</span></th><th>Største strøm <span class="u">(A)</span></th>` +
+    `<th>Starter <span class="u">(m/s)</span></th><th>Stopper <span class="u">(m/s)</span></th>` +
+    `<th>Største strøm <span class="u">(A)</span></th>` +
     `<th>Generator ved 8 m/s <span class="u">(o/min)</span></th><th>Spids <span class="u">(m/s)</span></th><th></th>` +
-    `</tr></thead><tbody>${body}${row(cur, curLabel)}</tbody></table></div>`;
+    `</tr></thead><tbody>${body}${curRow}</tbody></table></div>`;
 
   html += `<p class="note" style="margin-top:12px">"Starter" er den svageste vind, møllen selv ` +
-          `går i gang i. "Største strøm" og "Spids" er de højeste med belastning i vind op til ` +
-          `${lim.current_wind.toFixed(0)} m/s. Den sidste række er det, skyderne stod på, da du søgte` +
-          (cur.ok ? '.' : ` — den holder ikke kravene: ${cur.rejected.map(r => why[r]).join(' og ')}.`) + `</p>`;
+          `går i gang i; i svagere vind giver den 0 W. "Stopper" er vinden, hvor strømmen når ` +
+          `${lim.max_current.toFixed(1)} A (— betyder først ved ${lim.stop_wind.toFixed(0)} m/s). ` +
+          `"Største strøm" og "Spids" er de højeste med belastning, før møllen stopper.` +
+          (curRow ? ' Den sidste række er det, skyderne stod på, da du søgte.' : '') + `</p>`;
   const shown = res.best.concat([cur]);
   if (shown.some(c => c.beyond_tested)) {
     html += `<p class="warn">Røde generator-omdrejninger ligger over de ${lim.tested_rpm.toFixed(0)} o/min, ` +
@@ -704,7 +702,8 @@ async function findTuning() {
     lastTuning = await runJob('/api/tuning', body, onProgress);
     renderTuning(lastTuning);
   } catch (e) {
-    $('tuning-out').innerHTML = `<p class="warn">${e.message}</p>`;
+    lastTuning = null;   // a slider move must not bring back the table from before
+    $('tuning-out').innerHTML = `<p class="warn">${esc(e.message)}</p>`;
   } finally {
     setBusy(false);
     showProgress(false);
@@ -713,8 +712,6 @@ async function findTuning() {
 
 /* ------------------------------------------------- constants from the dyno */
 
-const esc = s => String(s).replace(/[&<>"']/g, c =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MONTHS = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
 // decimals the number inputs get, so "Brug disse" does not fill them with noise
 const FIT_DEC = { ke: 3, v_drop: 3, r0: 3, r1: 3, max_current: 2, tested_rpm: 0,
@@ -838,6 +835,7 @@ function renderDynoFit() {
 /* Put the fitted constants in the number inputs, which is where the analysis
    and the search read the generator from, and recompute with them. */
 function useDynoFit() {
+  if (busy) return;   // the analysis it starts would be refused, and the fields would lie
   const f = dynoFit;
   const values = Object.assign({}, f.generator);
   const withFriction = !!(f.friction && $('dyno-use-friction').checked);
@@ -932,6 +930,7 @@ function applyState(s, designOnly) {
       ? s.generator_source : defaultSource;
     setSlider('mean_wind', s.mean_wind);
     $('mean_wind_v').textContent = (+$('mean_wind').value).toFixed(1);
+    if (reference) updateRefEnergy();
     // measurements belong to the turbine they were made on; an exported blade
     // brings none, so then the current ones stay
     setMeasurements(s.measurements);
@@ -1059,9 +1058,8 @@ function resetToDefaults() {
 /* ------------------------------------------------ compare with a reference */
 
 const REF_KEY = 'vindmoelle-designer.reference';
-const REF_VERSION = 1;
+const REF_VERSION = 2;          // 2: results carry what the turbine delivers and its stop wind
 const REF_INK = '#1a1d21';     // legend sample for the dashed reference curves
-const REF_CURRENT_WIND = 9;    // highest current: with the load on, up to this wind (as in the search)
 let reference = null;          // {v, name, set, from, state, result}
 let refEnergy = null;
 let refEnergySeq = 0;
@@ -1081,9 +1079,10 @@ function slimResult(r) {
   return {
     rotor: r.rotor.map(o => ({ wind: o.wind, power_max: o.power_max })),
     operating: r.operating.map(o => o.ok
-      ? { wind: o.wind, ok: true, power: o.power, current: o.current, tip_speed: o.tip_speed }
+      ? { wind: o.wind, ok: true, power: o.power, current: o.current, tip_speed: o.tip_speed,
+          delivered_power: o.delivered_power, delivered_current: o.delivered_current, trapped: o.trapped }
       : { wind: o.wind, ok: false }),
-    start: r.start, power_curve: r.power_curve, limits: r.limits,
+    start: r.start, power_curve: r.power_curve, cutout: r.cutout, limits: r.limits,
     chart: { cp: r.chart.cp, torque: r.chart.torque, load_line: r.chart.load_line },
   };
 }
@@ -1092,7 +1091,7 @@ function slimResult(r) {
 function validReference(x) {
   const r = x && x.result;
   return !!(x && x.v === REF_VERSION && typeof x.name === 'string' && x.state && r &&
-            Array.isArray(r.rotor) && Array.isArray(r.operating) && Array.isArray(r.power_curve) &&
+            Array.isArray(r.rotor) && Array.isArray(r.operating) && Array.isArray(r.power_curve) && r.cutout &&
             r.start && r.limits && r.chart && r.chart.cp && r.chart.torque && Array.isArray(r.chart.load_line));
 }
 
@@ -1112,16 +1111,18 @@ function loadReference() {
   }
 }
 
-/* The numbers in the comparison table. Power with the load on, 0 where there
-   is no working point; current and tip speed as in the search for gear and load. */
+/* The numbers in the comparison table, counted as in the energy box and the
+   search: what the turbine reaches from rest, and nothing once it has stopped. */
 function keyNumbers(result) {
+  const stop = result.cutout.wind;
   const at = v => result.operating.find(o => o.wind === v && o.ok);
-  const loaded = result.operating.filter(o => o.ok && o.wind <= REF_CURRENT_WIND);
+  const running = result.operating.filter(o => o.ok && o.wind <= stop + 1e-9 && o.delivered_power > 0);
   return {
-    power: Object.fromEntries([4, 6, 8].map(v => [v, at(v) ? at(v).power : 0])),
+    power: Object.fromEntries([4, 6, 8].map(v => [v, at(v) && v <= stop ? at(v).delivered_power : 0])),
     start: result.start.wind,
-    max_current: loaded.length ? Math.max(...loaded.map(o => o.current)) : null,
-    tip8: at(8) ? at(8).tip_speed : null,
+    stop: result.cutout.reason === 'current' ? stop : null,
+    max_current: running.length ? Math.max(...running.map(o => o.delivered_current)) : null,
+    tip8: at(8) && 8 <= stop && !at(8).trapped ? at(8).tip_speed : null,   // — once it has stopped
   };
 }
 
@@ -1196,7 +1197,8 @@ async function updateRefEnergy() {
   let e;
   try {
     e = await api('/api/energy', { power_curve: reference.result.power_curve,
-                                   mean_wind: +$('mean_wind').value });
+                                   mean_wind: +$('mean_wind').value,
+                                   stop_wind: reference.result.cutout.wind });
   } catch (err) {
     e = { error: err.message };
   }
@@ -1238,8 +1240,8 @@ function renderReference() {
     { label: 'Starter selv fra', unit: 'm/s', get: n => n.start, dec: 1, better: -1 },
     { label: `Energi pr. år ved ${mw.toFixed(1)} m/s`, unit: 'kWh', get: n => n.kwh,
       dec: Math.min(ref.kwh ?? 99, now && now.kwh !== null ? now.kwh : 99) < 10 ? 1 : 0, better: 1 },
-    { label: `Største strøm op til ${REF_CURRENT_WIND} m/s`, unit: 'A', get: n => n.max_current, dec: 2,
-      better: 0, over: (v, gen) => gen && v > gen.max_current },
+    { label: 'Stopper ved strømgrænsen', unit: 'm/s', get: n => n.stop, dec: 1, better: 1 },
+    { label: 'Største strøm før stop', unit: 'A', get: n => n.max_current, dec: 2, better: 0 },
     { label: 'Spidshastighed ved 8 m/s', unit: 'm/s', get: n => n.tip8, dec: 0,
       better: 0, over: v => v > tipLimit },
   ];
@@ -1275,10 +1277,10 @@ function renderReference() {
     `<div class="table-scroll"><table class="ref-table"><thead><tr><th></th><th>Nu</th>` +
     `<th>Reference</th><th>Forskel</th></tr></thead><tbody>${body}</tbody></table></div>`;
   html += `<p class="note" style="margin-top:12px">Forskellen er "nu" i forhold til referencen. ` +
-          `Effekt og energi er elektrisk, med hver sit gear og belastning. Strøm og ` +
-          `spidshastighed er med belastningen tilsluttet; rødt er over generatorens største ` +
-          `strøm eller ${tipLimit.toFixed(0)} m/s i spidsen. Energi pr. år er for begge regnet ` +
-          `ved gennemsnitsvinden på skyderen.</p>`;
+          `Effekt og energi er elektrisk, med hver sit gear og belastning, og regnet som i ` +
+          `"Energi pr. år": det, møllen selv når op på, og stoppet ved strømgrænsen. Strøm og ` +
+          `spidshastighed er med belastningen tilsluttet; rødt er over ${tipLimit.toFixed(0)} m/s ` +
+          `i spidsen. Energi pr. år er for begge regnet ved gennemsnitsvinden på skyderen.</p>`;
   if (nowGen && GEN_FIELDS.some(f => Math.abs((+nowGen[f]) - (+refGen[f])) > 1e-9)) {
     html += `<p class="warn">Referencen er regnet med andre generatorkonstanter end det viste ` +
             `resultat. En del af forskellen kommer derfra, ikke fra bladet eller gearet.</p>`;
@@ -1295,6 +1297,11 @@ function setBusy(on) {
   $('btn-compute').disabled = on;
   $('btn-tuning').disabled = on;
   $('btn-design-reset').disabled = on;
+  $('btn-convergence').disabled = on;
+  $('btn-dyno-fit').disabled = on || !chosenRuns().length;
+  if ($('btn-dyno-use') && !(dynoFit && $('btn-dyno-use').textContent === 'I brug')) {
+    $('btn-dyno-use').disabled = on;
+  }
   updateOpenButton();
   updateRefControls();
   document.querySelectorAll('#tuning-out button').forEach(b => { b.disabled = on; });
@@ -1314,7 +1321,6 @@ async function compute() {
     const result = await runJob('/api/analyse', body, onProgress);
     lastAnalysis = result;
     lastBody = body;
-    lastDrive = body.drivetrain;
     renderRotor(result);
     renderTorque(result);
     renderGenerator(result, body.generator);
@@ -1331,8 +1337,8 @@ async function compute() {
 }
 
 async function checkConvergence() {
-  const btn = $('btn-convergence');
-  btn.disabled = true;
+  if (busy) return;
+  setBusy(true);
   $('card-convergence').hidden = false;
   $('convergence-out').innerHTML = '<p class="placeholder">Beregner...</p>';
   showProgress(true, 'Tjekker konvergens...');
@@ -1357,9 +1363,9 @@ async function checkConvergence() {
       `<th>Effekt <span class="u">(W)</span></th><th>Ændring</th></tr></thead><tbody>${body}</tbody></table></div>` +
       `<p class="note" style="margin-top:12px">${verdict}</p>`;
   } catch (e) {
-    $('convergence-out').innerHTML = `<p class="warn">${e.message}</p>`;
+    $('convergence-out').innerHTML = `<p class="warn">${esc(e.message)}</p>`;
   } finally {
-    btn.disabled = false;
+    setBusy(false);
     showProgress(false);
   }
 }
@@ -1509,11 +1515,14 @@ async function init() {
   $('ai-question').addEventListener('keydown', e => {
     if (e.key === 'Enter') askAI($('ai-question').value);
   });
-  window.addEventListener('resize', () => later(refreshGeometry, 200));
-  window.addEventListener('resize', () => {
-    if (lastEnergy && lastAnalysis) renderEnergy(lastEnergy, lastAnalysis);
-    if (lastAnalysis) { drawPowerChart(lastAnalysis); drawMeasureChart(lastAnalysis); }
-  });
+  window.addEventListener('resize', () => later(() => {
+    refreshGeometry();
+    if (!lastAnalysis) return drawEmptyCharts();
+    renderRotor(lastAnalysis);      // also the power chart
+    renderTorque(lastAnalysis);
+    drawMeasureChart(lastAnalysis);
+    if (lastEnergy) renderEnergy(lastEnergy, lastAnalysis);
+  }, 200));
 
   // the measurement table: typing, removing a row, adding one
   $('measure-rows').addEventListener('input', e => {
@@ -1542,8 +1551,14 @@ async function init() {
   renderReference();
   if (reference) updateRefEnergy();
 
+  drawEmptyCharts();
   await refreshGeometry();
   await loadDesignList();
+}
+
+function drawEmptyCharts() {
+  ['chart-cp', 'chart-power', 'chart-torque'].forEach(id =>
+    drawChart($(id), { empty: 'Tryk "Beregn ydelse"' }));
 }
 
 init();

@@ -4,26 +4,19 @@ Measurements on the real turbine, next to the calculation.
 The club measures the turbine in front of a large fan or on a car at a steady
 speed: the wind speed, and the voltage and current over the load, which give
 the electrical power. Each measurement is {wind, power} and optionally
-{current}. They are kept in the design file, so they stay with the gear and
-the load they were made with.
+{current}. They are saved in the design file, next to the gear and load on the
+sliders - the file does not record what the turbine had when it was measured,
+so keep the measurements in a design with that gear and load.
 
 The comparison reads the computed power on a straight line between the
 analysed wind speeds, like the energy per year does, and averages
 measured / computed over the points where the calculation has a working point.
 """
-import math
+from .numbers import finite
 
 
 def _number(value, what, row):
-    if isinstance(value, bool):
-        raise ValueError(f"Måling {row}: {what} skal være et tal")
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"Måling {row}: {what} skal være et tal, ikke {value!r}")
-    if not math.isfinite(v):
-        raise ValueError(f"Måling {row}: {what} skal være et tal, ikke {value!r}")
-    return v
+    return finite(value, f"Måling {row}: {what}")
 
 
 def clean(measurements):
