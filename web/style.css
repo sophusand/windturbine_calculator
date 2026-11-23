@@ -211,3 +211,17 @@ td .badge { white-space: nowrap; }
 .measure-table button.remove { padding: 1px 9px; font-size: 15px; line-height: 1.3; color: var(--muted); }
 button.add { margin: 8px 0 12px; padding: 5px 12px; font-size: 13px; }
 #chart-measure { margin-top: 8px; }
+
+/* the 3D view of the blade */
+.view3d { margin-bottom: 14px; }
+.view3d-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+              flex-wrap: wrap; margin-bottom: 6px; }
+.view3d-bar .hint { color: var(--muted); font-size: 12px; }
+.seg { display: inline-flex; }
+.seg button { font-size: 12.5px; padding: 5px 11px; border-radius: 0; }
+.seg button:first-child { border-radius: 8px 0 0 8px; }
+.seg button:last-child { border-radius: 0 8px 8px 0; border-left: none; }
+.seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+#blade3d { background: linear-gradient(#fafbfc, #eef1f4); border-radius: 8px; cursor: grab;
+           touch-action: none; }
+#blade3d.dragging { cursor: grabbing; }

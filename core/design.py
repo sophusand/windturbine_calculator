@@ -17,6 +17,8 @@ from .bem import NU
 # some wind speed; 5 m/s sits in the middle of the range the turbine is for.
 DESIGN_WIND = 5.0
 
+PITCH_AXIS = 0.25      # sections are stacked on their quarter-chord points
+
 
 @dataclass
 class Design:
@@ -170,3 +172,24 @@ def section_coordinates(design: Design, shape, chord, n=airfoil.POINTS_PER_SURFA
 
 def thickness_ratio(design: Design, shape, chord):
     return airfoil.thickness_ratio(section_coordinates(design, shape, chord))
+
+
+def blade_surface(design: Design, n_stations=25, n=20):
+    """The outline of every station in 3D, in mm, for the live 3D view.
+
+    The same frame YBlade v3 builds the blade in, in Fusion 360: the blade runs
+    along z from the rotor centre, each section lies in an xy plane with its
+    pitch axis on the z axis, turned by its twist about z, and the rotor axis
+    is y. Fewer points per surface than the export: it only has to look right.
+    """
+    st = stations(design, n_stations)
+    rings = []
+    for r, c, tw, s in zip(st["r"], st["chord"], st["twist"], st["shape"]):
+        pts = section_coordinates(design, s, c, n)
+        x = (pts[:, 0] - PITCH_AXIS) * c
+        y = pts[:, 1] * c
+        a = np.radians(tw)
+        ring = np.column_stack([x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a),
+                                np.full(len(x), r)]) * 1000.0
+        rings.append(np.round(ring, 2).tolist())
+    return rings

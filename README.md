@@ -22,7 +22,18 @@ python3 server.py
 ## Hvad du kan
 
 **Bladets form** opdateres med det samme, når du flytter en skyder — korde og
-vridning er formler, ikke tunge beregninger.
+vridning er formler, ikke tunge beregninger. Øverst er en **3D-model** af vingen:
+træk i den for at dreje, rul for at zoome, og dobbeltklik for at stille den
+tilbage. "Hele rotoren" viser alle bladene på navet, set som vinden ser dem.
+Linjerne på overfladen er tværsnit, så du kan se, hvordan vingen vrider sig.
+
+**Brug bedste glidetal (som QBlade)** under design-vinklen sætter vinklen,
+hvor profilet ved 75 % radius har det bedste forhold mellem løft og modstand —
+det gør QBlades Schmitz-optimering for hvert tværsnit. Det giver en smallere
+vinge. Til jeres generator er det ikke bedst: ved 8° i stedet for 6° starter
+standardbladet ved 3,8 i stedet for 3,25 m/s og giver ca. 5 % mindre energi,
+fordi den lille generator med friktion belønner startmoment frem for glidetal.
+Prøv selv med "Sæt som reference".
 
 **Beregn ydelse** tager et par sekunder og giver dig:
 

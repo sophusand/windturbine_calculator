@@ -12,12 +12,11 @@ import json
 import os
 
 from . import airfoil
-from .design import Design, stations, section_coordinates, thickness_ratio
+from .design import Design, PITCH_AXIS, stations, section_coordinates, thickness_ratio
 
 EXPORT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "exports")
 
-PITCH_AXIS = 0.25      # the sections are stacked on their quarter-chord points
 
 
 def _safe(name):

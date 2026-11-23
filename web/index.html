@@ -97,6 +97,7 @@
         <div class="row"><input type="range" id="design_alpha" min="3" max="10" step="0.5">
         <output id="design_alpha_v"></output><span class="unit">°</span></div>
       </label>
+      <button id="btn-alpha-best" class="ghost" title="Sætter vinklen, hvor profilet ved 75 % radius har det bedste glidetal, som QBlades Schmitz-optimering gør. Det giver en smallere vinge, der starter lidt senere; sammenlign med en reference.">Brug bedste glidetal (som QBlade)</button>
       <label>Største korde <span class="hint">ved roden</span>
         <div class="row"><input type="range" id="chord_max" min="0.04" max="0.15" step="0.005">
         <output id="chord_max_v"></output><span class="unit">mm</span></div>
@@ -176,6 +177,15 @@
     <article class="card">
       <h2>Bladets form</h2>
       <p class="note">Opdateres med det samme, når du flytter en skyder.</p>
+      <div class="view3d">
+        <div class="view3d-bar">
+          <span class="hint">Træk for at dreje · rul for at zoome · dobbeltklik for at stille tilbage</span>
+          <div class="seg">
+            <button id="v3d-blade" class="on">Ét blad</button><button id="v3d-rotor">Hele rotoren</button>
+          </div>
+        </div>
+        <canvas id="blade3d" height="380"></canvas>
+      </div>
       <div class="charts-2">
         <canvas id="chart-chord" height="220"></canvas>
         <canvas id="chart-twist" height="220"></canvas>
@@ -260,6 +270,7 @@
 </main>
 
 <script src="chart.js"></script>
+<script src="blade3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

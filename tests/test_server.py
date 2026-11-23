@@ -71,6 +71,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
+class Surface(unittest.TestCase):
+    """The 3D view's outlines: in the frame YBlade v3 builds in, and following the design."""
+
+    def test_rings_follow_the_design(self):
+        import numpy as np
+        from core.design import Design, stations, blade_surface
+        d = Design()
+        rings = np.array(blade_surface(d))
+        st = stations(d, 25)
+        self.assertEqual(rings.shape, (25, 39, 3))
+        # each ring sits at its station's radius, in mm
+        self.assertTrue(np.allclose(rings[:, :, 2], st["r"][:, None] * 1000.0, atol=0.01))   # rounded to 0.01 mm
+        # its size is its chord: the largest distance across the outline
+        for ring, c in zip(rings, st["chord"]):
+            across = max(np.hypot(*(a[:2] - b[:2])) for a in ring for b in ring)
+            self.assertAlmostEqual(across, c * 1000.0, delta=0.02 * c * 1000.0)
+        # turned by the twist: root and tip chords point different ways
+        def angle(ring):
+            nose = ring[len(ring) // 2][:2]
+            tail = (ring[0][:2] + ring[-1][:2]) / 2
+            return np.degrees(np.arctan2(*(tail - nose)[::-1]))
+        self.assertAlmostEqual(angle(rings[0]) - angle(rings[-1]),
+                               st["twist"][0] - st["twist"][-1], delta=1.0)
+
+    def test_geometry_carries_the_surface(self):
+        g = api("/api/geometry", {"design": {"blades": 4}})
+        self.assertEqual(len(g["surface"]), 25)
+        self.assertEqual(g["blades"], 4)
+        self.assertAlmostEqual(g["hub_radius"], 0.05)
+
 class SameOriginOnly(unittest.TestCase):
     """A POST from another web page must be refused before it does anything."""
 

@@ -17,6 +17,8 @@ const FORM_DRIVE = ['gear_ratio', 'load_ohm', 'gear_efficiency'];
 let options = null;
 let defaults = null;
 let lastAnalysis = null;
+let lastGeometry = null;
+let bladeView = null;
 let lastEnergy = null;
 let lastTuning = null;
 let lastBody = null;      // what the shown analysis was computed with
@@ -145,6 +147,8 @@ async function refreshGeometry() {
 
   const g = await api('/api/geometry', { design: d });
   if (g.error) return;
+  lastGeometry = g;
+  bladeView.setSurface(g.surface, g.hub_radius, g.blades);
 
   const s = g.section;
   const margin = s.alpha_stall - d.design_alpha;
@@ -153,6 +157,8 @@ async function refreshGeometry() {
     `løft <b>${s.cl.toFixed(2)}</b>, glidetal <b>${s.glide.toFixed(0)}</b>. ` +
     `Bedst muligt er ${s.glide_best.toFixed(0)} ved ${s.alpha_best.toFixed(1)}°. ` +
     `<b>${margin.toFixed(1)}°</b> til stall.`;
+  // the slider moves in half degrees; the button is pointless once it is there
+  $('btn-alpha-best').disabled = Math.abs(Math.round(s.alpha_best * 2) / 2 - d.design_alpha) < 1e-9;
 
   drawChart($('chart-chord'), {
     title: 'Korde', series: [{ points: g.radius.map((r, i) => [r * 1000, g.chord[i] * 1000]) }],
@@ -1551,6 +1557,20 @@ async function init() {
   renderReference();
   if (reference) updateRefEnergy();
 
+  bladeView = new BladeView($('blade3d'));
+  ['blade', 'rotor'].forEach(m => $('v3d-' + m).addEventListener('click', () => {
+    bladeView.setMode(m);
+    $('v3d-blade').classList.toggle('on', m === 'blade');
+    $('v3d-rotor').classList.toggle('on', m === 'rotor');
+  }));
+  // QBlade's Schmitz optimisation sets each section to its best glide angle;
+  // here one angle is used for the whole blade, so take the one at 75 % radius
+  $('btn-alpha-best').addEventListener('click', () => {
+    if (!lastGeometry) return;
+    const el = $('design_alpha');
+    el.value = Math.round(lastGeometry.section.alpha_best * 2) / 2;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   drawEmptyCharts();
   await refreshGeometry();
   await loadDesignList();

@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 import numpy as np  # noqa: E402
 
 from core import airfoil, analysis, designs, dyno, energy, export, measured, polars, tuning  # noqa: E402
-from core.design import Design, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
+from core.design import Design, blade_surface, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8765"))
@@ -201,7 +201,9 @@ def geometry(design):
             "section": {"reynolds": re, "cl": cl, "glide": cl / cd,
                         "alpha_best": glide["alpha"], "glide_best": glide["glide"],
                         "alpha_stall": glide["alpha_stall"]},
-            "tip_radius": design.tip_radius, "swept_area": design.swept_area}
+            "tip_radius": design.tip_radius, "swept_area": design.swept_area,
+            "hub_radius": design.hub_radius, "blades": design.blades,
+            "surface": blade_surface(design)}
 
 
 # --------------------------------------------------------------------- routing
