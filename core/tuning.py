@@ -76,6 +76,30 @@ def evaluate(design: Design, gen: Generator, drive: Drivetrain, curves, static,
     }
 
 
+def rank(design: Design, gen: Generator, drive: Drivetrain, curves, static,
+         mean_wind=energy.DEFAULT_MEAN_WIND, within_tested=False, gears=None, loads=None,
+         progress=None):
+    """Every gear x load on rotor curves already worked out: those that pass,
+    most energy first, and how many the rpm rule threw out. Gear efficiency
+    and bearing friction stay as in `drive`."""
+    gears = GEARS if gears is None else gears
+    loads = LOADS if loads is None else loads
+    passed, too_fast = [], 0
+    for i, g in enumerate(gears):
+        for ohm in loads:
+            d = Drivetrain(float(g), drive.gear_efficiency, drive.bearing_friction, float(ohm))
+            c = evaluate(design, gen, d, curves, static, mean_wind, within_tested)
+            if c["ok"]:
+                passed.append(c)
+            else:
+                too_fast += 1
+        if progress:
+            progress((i + 1) / len(gears), g)
+    # equal energy: the one that works the generator less hard
+    passed.sort(key=lambda c: (-c["kwh_year"], c["max_current"]))
+    return passed, too_fast
+
+
 def search(design: Design, gen: Generator, drive: Drivetrain,
            mean_wind=energy.DEFAULT_MEAN_WIND, within_tested=False,
            gears=None, loads=None, top=TOP, progress=None):
@@ -89,22 +113,12 @@ def search(design: Design, gen: Generator, drive: Drivetrain,
     progress(0.86, "starter...")
     static = static_torque(design, geom)
 
-    passed, too_fast = [], 0
-    for i, g in enumerate(gears):
-        for ohm in loads:
-            d = Drivetrain(float(g), drive.gear_efficiency, drive.bearing_friction, float(ohm))
-            c = evaluate(design, gen, d, curves, static, mean_wind, within_tested)
-            if c["ok"]:
-                passed.append(c)
-            else:
-                too_fast += 1
-        progress(0.86 + 0.14 * (i + 1) / len(gears), f"gear {g:g}")
+    passed, too_fast = rank(design, gen, drive, curves, static, mean_wind, within_tested, gears, loads,
+                            lambda f, g: progress(0.86 + 0.14 * f, f"gear {g:g}"))
 
     # what the sliders are set to now, to compare against
     current = evaluate(design, gen, drive, curves, static, mean_wind, within_tested)
 
-    # equal energy: the one that works the generator less hard
-    passed.sort(key=lambda c: (-c["kwh_year"], c["max_current"]))
     best = passed[:top]
     same = lambda a, b: abs(a["gear_ratio"] - b["gear_ratio"]) < 1e-9 and abs(a["load_ohm"] - b["load_ohm"]) < 1e-9
     return {"best": best, "current": current,

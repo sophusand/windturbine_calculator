@@ -684,6 +684,105 @@ function renderTuning(res) {
   });
 }
 
+/* ------------------------------------------------------- the best blade */
+
+let lastAuto = null;
+
+function renderAuto(res) {
+  const f = res.fixed, fam = options.families.find(x => x.key === f.family);
+  const thick = fam && fam.shape_is_thickness;
+  $('auto-note').innerHTML =
+    `${res.tried} blade er afprøvet med TSR ${f.design_tsr.toFixed(1)}, ${f.blades} blade på ` +
+    `${(f.blade_length * 100).toFixed(0)} cm og ${esc(fam ? fam.label : f.family)}, hvert med det gear og ` +
+    `den modstand, der passer det bedst` + (res.within_tested ? ' inden for de målte omdrejninger' : '') +
+    `, og sorteret efter energi pr. år ved ${res.mean_wind.toFixed(1)} m/s. ` +
+    `<b>Anbefalet</b> er det letteste blad, der giver mindst ${((1 - res.near) * 100).toFixed(0)} % af ` +
+    `den bedste energi: forskellene er langt mindre end beregningens egen usikkerhed, og et lettere ` +
+    `blad koster mindre plastik. Alle er regnet igen i fuld opløsning og tjekket for styrke ` +
+    `(sikkerhedsfaktor mindst ${res.limits.min_safety}) og en spids på mindst ${res.limits.min_tip_mm} mm.`;
+  const kwh = v => fix(v, v < 10 ? 1 : 0);
+  const rows = res.best.map((c, i) => {
+    const d = c.design;
+    const tag = i === 0 && c.near_best ? '<span class="badge rec">anbefalet</span>'
+      : c.most_energy ? '<span class="badge ok">mest energi</span>' : '';
+    const sf = Math.min(...[c.safety_loaded, c.safety_free].filter(v => v !== null));
+    return `<tr><td>${tag}</td><td>${d.design_alpha.toFixed(1)}</td>` +
+      (thick ? `<td>${(d.shape_root * 100).toFixed(0)} / ${(d.shape_tip * 100).toFixed(0)}</td>` : '') +
+      `<td>${(d.chord_max * 1000).toFixed(0)}</td>` +
+      `<td>${c.gear_ratio.toFixed(2)}</td><td>${c.load_ohm.toFixed(1)}</td><td>${kwh(c.kwh_year)}</td>` +
+      `<td>${fix(c.start_wind, 1)}</td><td>${fix(c.power['6'], 1)}</td>` +
+      `<td class="${c.beyond_tested ? 'bad' : ''}">${fix(c.gen_rpm_8, 0)}</td>` +
+      `<td>${fix(c.blade_mass_g, 0)}</td><td>${fix(sf, 1)}</td>` +
+      `<td><button data-i="${i}">Brug</button></td></tr>`;
+  }).join('');
+  let html = res.best.length ? '' :
+    `<p class="warn">Ingen af bladene var stærke nok. Prøv en kortere vinge eller en anden profil.</p>`;
+  html += `<div class="table-scroll"><table><thead><tr><th></th><th>Vinkel <span class="u">(°)</span></th>` +
+    (thick ? `<th>Tykkelse rod/spids <span class="u">(%)</span></th>` : '') +
+    `<th>Største korde <span class="u">(mm)</span></th><th>Gear</th><th>Modstand <span class="u">(Ω)</span></th>` +
+    `<th>Energi <span class="u">(kWh/år)</span></th><th>Starter <span class="u">(m/s)</span></th>` +
+    `<th>6 m/s <span class="u">(W)</span></th><th>Generator ved 8 m/s <span class="u">(o/min)</span></th>` +
+    `<th>Vægt <span class="u">(g)</span></th><th>Sikkerhed</th><th></th></tr></thead>` +
+    `<tbody>${rows}</tbody></table></div>`;
+  html += `<p class="note" style="margin-top:12px">"Brug" sætter bladet, gearet og modstanden på ` +
+          `skyderne og regner igen — gem gerne det nuværende design eller sæt det som reference først. ` +
+          `Vægten er for ét blad printet med 4 vægge og ca. 25 % fyld.</p>`;
+  if (res.best.some(c => c.beyond_tested)) {
+    html += `<p class="warn">Røde generator-omdrejninger er over de ${res.limits.tested_rpm.toFixed(0)} o/min, ` +
+            `generatoren er målt ved. Sæt flueben ved "Kun inden for de målte omdrejninger" under ` +
+            `"Generator og drivlinje" og søg igen for kun at se blade, der holder sig under.</p>`;
+  }
+  $('auto-out').innerHTML = html;
+  $('auto-out').querySelectorAll('button[data-i]').forEach(b => {
+    b.disabled = busy;
+    b.addEventListener('click', () => useAuto(res, res.best[+b.dataset.i]));
+  });
+}
+
+/* Put a found blade, with what it was found for, on the sliders and recompute. */
+function useAuto(res, c) {
+  if (busy) return;
+  const set = (id, v) => {
+    const el = $(id);
+    el.value = v;
+    const out = $(id + '_v');
+    if (out && SLIDERS[id]) out.textContent = (+el.value * (SLIDERS[id].scale || 1)).toFixed(SLIDERS[id].dec);
+  };
+  if ($('family').value !== res.fixed.family) {
+    $('family').value = res.fixed.family;
+    applyFamily();
+  }
+  ['design_tsr', 'blade_length', 'hub_radius', 'blades'].forEach(k => set(k, res.fixed[k]));
+  Object.entries(c.design).forEach(([k, v]) => set(k, v));
+  set('gear_ratio', c.gear_ratio);
+  set('load_ohm', c.load_ohm);
+  refreshGeometry();
+  saveLocal();
+  compute();
+}
+
+async function findAuto() {
+  if (busy) return;
+  setBusy(true);
+  $('card-auto').hidden = false;
+  $('auto-note').textContent = '';
+  $('auto-out').innerHTML = '<p class="placeholder">Afprøver blade — det tager omkring et minut...</p>';
+  $('card-auto').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  showProgress(true, 'Finder det bedste blad...');
+  try {
+    const body = Object.assign(payload(), { mean_wind: +$('mean_wind').value,
+                                            within_tested: $('within_tested').checked });
+    lastAuto = await runJob('/api/autodesign', body, onProgress);
+    renderAuto(lastAuto);
+  } catch (e) {
+    lastAuto = null;
+    $('auto-out').innerHTML = `<p class="warn">${esc(e.message)}</p>`;
+  } finally {
+    setBusy(false);
+    showProgress(false);
+  }
+}
+
 /* Put a row's gear and load on the sliders and recompute with them. */
 function useSetting(gear, load) {
   [['gear_ratio', gear], ['load_ohm', load]].forEach(([id, v]) => {
@@ -949,6 +1048,8 @@ function applyState(s, designOnly) {
   // results for another design would be misleading too
   lastTuning = null;
   $('card-tuning').hidden = true;
+  lastAuto = null;
+  $('card-auto').hidden = true;
   $('card-convergence').hidden = true;
   saveLocal();
   return moved;
@@ -1304,6 +1405,8 @@ function setBusy(on) {
   $('btn-tuning').disabled = on;
   $('btn-design-reset').disabled = on;
   $('btn-convergence').disabled = on;
+  $('btn-auto').disabled = on;
+  document.querySelectorAll('#auto-out button').forEach(b => { b.disabled = on; });
   $('btn-dyno-fit').disabled = on || !chosenRuns().length;
   if ($('btn-dyno-use') && !(dynoFit && $('btn-dyno-use').textContent === 'I brug')) {
     $('btn-dyno-use').disabled = on;
@@ -1563,6 +1666,7 @@ async function init() {
     $('v3d-blade').classList.toggle('on', m === 'blade');
     $('v3d-rotor').classList.toggle('on', m === 'rotor');
   }));
+  $('btn-auto').addEventListener('click', findAuto);
   // QBlade's Schmitz optimisation sets each section to its best glide angle;
   // here one angle is used for the whole blade, so take the one at 75 % radius
   $('btn-alpha-best').addEventListener('click', () => {

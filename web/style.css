@@ -225,3 +225,9 @@ button.add { margin: 8px 0 12px; padding: 5px 12px; font-size: 13px; }
 #blade3d { background: linear-gradient(#fafbfc, #eef1f4); border-radius: 8px; cursor: grab;
            touch-action: none; }
 #blade3d.dragging { cursor: grabbing; }
+
+/* "Find det bedste blad" and the sliders folded away under it */
+button.wide { width: 100%; margin-top: 2px; }
+#params .auto-hint { margin: 6px 0 4px; line-height: 1.4; }
+#profile-advanced { border-top: 1px solid var(--line); padding-top: 8px; }
+.badge.rec { background: var(--accent); color: #fff; }

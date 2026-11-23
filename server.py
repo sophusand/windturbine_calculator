@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from core import airfoil, analysis, designs, dyno, energy, export, measured, polars, tuning  # noqa: E402
+from core import airfoil, analysis, autodesign, designs, dyno, energy, export, measured, polars, tuning  # noqa: E402
 from core.design import Design, blade_surface, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
@@ -90,16 +90,27 @@ def job_convergence(payload):
         lambda progress: {"rows": analysis.mesh_convergence(design, v, counts, progress)})
 
 
-def job_tuning(payload):
+def _search_input(payload):
+    """What the gear/load search and the blade search both start from."""
     design = Design.from_dict(payload.get("design"))
     gen = Generator.from_dict(payload.get("generator"))
     drive = Drivetrain.from_dict(payload.get("drivetrain"))
     mean_wind = float(payload.get("mean_wind", energy.DEFAULT_MEAN_WIND))
     if not np.isfinite(mean_wind) or mean_wind <= 0.0:
         raise ValueError("gennemsnitsvinden skal være over 0 m/s")
-    within = bool(payload.get("within_tested", False))
+    return design, gen, drive, mean_wind, bool(payload.get("within_tested", False))
+
+
+def job_tuning(payload):
+    design, gen, drive, mean_wind, within = _search_input(payload)
     return run_in_background(
         lambda progress: tuning.search(design, gen, drive, mean_wind, within, progress=progress))
+
+
+def job_autodesign(payload):
+    design, gen, drive, mean_wind, within = _search_input(payload)
+    return run_in_background(
+        lambda progress: autodesign.search(design, gen, drive, mean_wind, within, progress=progress))
 
 
 # ------------------------------------------------------------------ AI assist
@@ -230,6 +241,12 @@ def handle_api(path, payload):
     if path == "/api/tuning":
         try:
             return {"job": job_tuning(payload)}
+        except (TypeError, ValueError) as e:
+            return {"error": str(e)}
+
+    if path == "/api/autodesign":
+        try:
+            return {"job": job_autodesign(payload)}
         except (TypeError, ValueError) as e:
             return {"error": str(e)}
 

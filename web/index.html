@@ -83,26 +83,32 @@
       <label>Profilfamilie
         <select id="family"></select>
       </label>
-      <div id="thickness-controls">
-        <label>Tykkelse ved roden
-          <div class="row"><input type="range" id="shape_root" min="0.12" max="0.20" step="0.005">
-          <output id="shape_root_v"></output><span class="unit">%</span></div>
+      <button id="btn-auto" class="primary wide">Find det bedste blad</button>
+      <p class="hint auto-hint">Vælger design-vinkel, tykkelse og største korde til den TSR og
+        bladlængde, du har sat — og gear og modstand til hvert blad. Tager ca. et minut.</p>
+      <details id="profile-advanced">
+        <summary>Juster selv</summary>
+        <div id="thickness-controls">
+          <label>Tykkelse ved roden
+            <div class="row"><input type="range" id="shape_root" min="0.12" max="0.20" step="0.005">
+            <output id="shape_root_v"></output><span class="unit">%</span></div>
+          </label>
+          <label>Tykkelse ved spidsen
+            <div class="row"><input type="range" id="shape_tip" min="0.09" max="0.16" step="0.005">
+            <output id="shape_tip_v"></output><span class="unit">%</span></div>
+          </label>
+        </div>
+        <label>Design-vinkel <span class="hint">indfaldsvinkel i designpunktet</span>
+          <div class="row"><input type="range" id="design_alpha" min="3" max="10" step="0.5">
+          <output id="design_alpha_v"></output><span class="unit">°</span></div>
         </label>
-        <label>Tykkelse ved spidsen
-          <div class="row"><input type="range" id="shape_tip" min="0.09" max="0.16" step="0.005">
-          <output id="shape_tip_v"></output><span class="unit">%</span></div>
+        <button id="btn-alpha-best" class="ghost" title="Sætter vinklen, hvor profilet ved 75 % radius har det bedste glidetal, som QBlades Schmitz-optimering gør. Det giver en smallere vinge, der starter lidt senere; sammenlign med en reference.">Brug bedste glidetal (som QBlade)</button>
+        <label>Største korde <span class="hint">ved roden</span>
+          <div class="row"><input type="range" id="chord_max" min="0.04" max="0.15" step="0.005">
+          <output id="chord_max_v"></output><span class="unit">mm</span></div>
         </label>
-      </div>
-      <label>Design-vinkel <span class="hint">indfaldsvinkel i designpunktet</span>
-        <div class="row"><input type="range" id="design_alpha" min="3" max="10" step="0.5">
-        <output id="design_alpha_v"></output><span class="unit">°</span></div>
-      </label>
-      <button id="btn-alpha-best" class="ghost" title="Sætter vinklen, hvor profilet ved 75 % radius har det bedste glidetal, som QBlades Schmitz-optimering gør. Det giver en smallere vinge, der starter lidt senere; sammenlign med en reference.">Brug bedste glidetal (som QBlade)</button>
-      <label>Største korde <span class="hint">ved roden</span>
-        <div class="row"><input type="range" id="chord_max" min="0.04" max="0.15" step="0.005">
-        <output id="chord_max_v"></output><span class="unit">mm</span></div>
-      </label>
-      <div class="derived" id="section-derived"></div>
+        <div class="derived" id="section-derived"></div>
+      </details>
     </section>
 
     <section>
@@ -238,6 +244,12 @@
         <div id="measure-summary"></div>
         <canvas id="chart-measure" height="240" hidden></canvas>
       </div>
+    </article>
+
+    <article class="card" id="card-auto" hidden>
+      <h2>Det bedste blad</h2>
+      <p class="note" id="auto-note"></p>
+      <div id="auto-out"></div>
     </article>
 
     <article class="card" id="card-tuning" hidden>

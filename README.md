@@ -27,6 +27,27 @@ træk i den for at dreje, rul for at zoome, og dobbeltklik for at stille den
 tilbage. "Hele rotoren" viser alle bladene på navet, set som vinden ser dem.
 Linjerne på overfladen er tværsnit, så du kan se, hvordan vingen vrider sig.
 
+**Find det bedste blad** (under "Profil") er den nemme vej: vælg TSR,
+bladlængde, antal blade og profilfamilie, og tryk på knappen. Schmitz-formlerne
+giver korde og vridning ud fra TSR — det er hele QBlades Schmitz/Betz-
+optimering. Det, de lader åbent, og som QBlade også lader dig gætte på, finder
+appen selv: design-vinkel, tykkelse ved rod og spids og største korde. Den
+afprøver 180 blade, hvert med det gear og den modstand, der passer det bedst,
+sorterer dem efter energi pr. år ved gennemsnitsvinden og regner de bedste igen
+i fuld opløsning. Kun blade, der er stærke nok (sikkerhedsfaktor mindst 2) og har
+en spids på mindst 3 mm, vises. Det tager omkring et minut.
+
+Energien ændrer sig meget lidt over et bredt område — de bedste blade ligger
+inden for 1–2 % af hinanden, langt mindre end beregningens egen usikkerhed. Derfor
+anbefaler appen det letteste blad, der giver mindst 98 % af den bedste energi, og
+viser bladet med mest energi ved siden af. Til standardopsætningen (TSR 4, 40 cm)
+er det anbefalede blad 4°, 14/12 % tykkelse og 100 mm største korde: ca. 132
+kWh/år med gear 6 og 33 Ω, og 174 g. Generatoren kører så langt over de målte
+omdrejninger; med flueben ved "Kun inden for de målte omdrejninger" (under
+"Generator og drivlinje") er det 4° og 80 mm med gear 2,25 og 12 Ω: ca. 71 kWh/år,
+108 g, og det starter ved 2,6 m/s. "Brug" sætter bladet, gearet og modstanden på
+skyderne. Skyderne ligger under "Juster selv", hvis du vil prøve noget andet.
+
 **Brug bedste glidetal (som QBlade)** under design-vinklen sætter vinklen,
 hvor profilet ved 75 % radius har det bedste forhold mellem løft og modstand —
 det gør QBlades Schmitz-optimering for hvert tværsnit. Det giver en smallere
@@ -261,7 +282,7 @@ Testene tjekker beregningerne uden at starte appen: profilernes form,
 polartabellerne, BEM-beregneren, at generatormodellen rammer dyno-målingerne,
 standarddesignets ydelse (ca. 19 W ved 6 m/s, start ved ca. 3,25 m/s), at
 YBlade v3 kan læse den eksporterede fil, og serverens API. De tager under et
-halvt minut:
+godt et minut:
 
 ```bash
 cd "Q blade esay/vindmoelle-designer"
