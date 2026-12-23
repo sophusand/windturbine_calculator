@@ -396,4 +396,5 @@ tests/             tests of the calculations (see "Tests")
 exports/           your exported .json files
 designs/           your saved designs
 docs/              pictures for this page
+old-calculator/    the first version from February 2026, a Streamlit app in Danish
 ```
