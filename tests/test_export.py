@@ -1,7 +1,7 @@
 """
 The exported .json, read back the way Fusion 360 will read it: through
-YBlade v3's own loader and planner, with its fake Fusion API. Skipped when
-YBlade v3 is not on this machine (set YBLADE_DIR to point somewhere else).
+YBlade v5's own loader and planner, with its fake Fusion API. Skipped when
+YBlade v5 is not on this machine (set YBLADE_DIR to point somewhere else).
 """
 import importlib
 import json
@@ -17,7 +17,7 @@ from core import export  # noqa: E402
 from core.design import Design  # noqa: E402
 
 YBLADE_DIR = os.environ.get("YBLADE_DIR",
-                            os.path.expanduser("~/Desktop/Fysik Klubben/YBlade_v3"))
+                            os.path.expanduser("~/Desktop/Fysik Klubben/YBlade_v5"))
 HAVE_YBLADE = os.path.isfile(os.path.join(YBLADE_DIR, "YBlade.py"))
 
 STATIONS = 25
@@ -75,7 +75,7 @@ class Export(unittest.TestCase):
         self.assertAlmostEqual(rows[-1]["thickness"], d.shape_tip, delta=0.003)
         self.assertEqual(self.data["airfoil"]["coordinates"], rows[0]["points"])
 
-    @unittest.skipUnless(HAVE_YBLADE, f"YBlade v3 not found in {YBLADE_DIR}")
+    @unittest.skipUnless(HAVE_YBLADE, f"YBlade v5 not found in {YBLADE_DIR}")
     def test_yblade_reads_it(self):
         yb = import_yblade()
         blade = yb.load_blade(self.path)

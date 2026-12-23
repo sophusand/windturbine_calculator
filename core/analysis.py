@@ -4,7 +4,7 @@ strength.
 """
 import numpy as np
 
-from . import airfoil, bem, energy, polars
+from . import airfoil, bem, checks, energy, polars
 from .design import Design, blade_geometry, section_coordinates
 from .generator import (Generator, Drivetrain, operating_point, load_torque,
                         breakaway_torque, best_load)
@@ -92,6 +92,24 @@ def structure(design: Design, geom, wind, rpm, fill=FILL):
     }
 
 
+def blade_loads(design: Design, wind, rpm):
+    """Force along one blade [N/m] at one condition, for the 3D view.
+
+    `induction` is the axial induction of the whole rotor, from its thrust by
+    momentum theory. It is capped where that theory stops holding, and only
+    shapes the drawn wake.
+    """
+    res = bem.solve_rotor(_polars(design), blade_geometry(design), wind, rpm, design.rho, detail=True)
+    rows = [s for s in res["sections"] if s]
+    ct = res["thrust"] / (0.5 * design.rho * np.pi * design.tip_radius ** 2 * wind ** 2)
+    return {"wind": float(wind), "rpm": float(rpm),
+            "r": [s["r"] for s in rows],
+            "fn": [s["fn"] for s in rows],         # downwind
+            "ft": [s["ft"] for s in rows],         # the way the rotor turns
+            "thrust": res["thrust"], "torque": res["torque"], "tsr": res["tsr"],
+            "induction": float(0.5 * (1.0 - np.sqrt(1.0 - np.clip(ct, 0.0, 0.91))))}
+
+
 def _interp_crossing(xs, ys, level):
     """Smallest x at which ys rises through level (linear between points)."""
     for i in range(1, len(xs)):
@@ -143,6 +161,7 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
         row = {"wind": v, "starts": op["starts"], "trapped": op["trapped"], "ok": w is not None}
         if op["reached"]:
             row.update({"reached_power": op["reached"]["power"],
+                        "reached_rpm": op["reached"]["rotor_rpm"],
                         "reached_current": op["reached"]["current"]})
         if w:
             wind_power = 0.5 * design.rho * design.swept_area * v ** 3
@@ -202,14 +221,16 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
     }
 
     progress(1.0, "færdig")
-    return {"rotor": rotor, "operating": operating,
+    out = {"rotor": rotor, "operating": operating,
             "start": {"torque_needed": float(need), "wind": start, "wind_with_load": reach},
             "best_load": loads, "structure": strength, "chart": chart,
             # for the energy over a year, which the page works out separately
             # (/api/energy) so the mean wind can change without a new analysis
             "power_curve": energy.power_curve(operating),
             "cutout": dict(zip(("wind", "reason"), energy.cutout_wind(operating, gen.max_current))),
-            "cl_ref": geom["cl_ref"], "limits": {"tip_speed": SAFE_TIP_SPEED}}
+            "cl_ref": geom["cl_ref"], "limits": {"tip_speed": SAFE_TIP_SPEED, "layer_strength": PETG_LAYER_STRENGTH}}
+    out["checks"] = checks.ready_to_print(design, gen, out)
+    return out
 
 
 def mesh_convergence(design: Design, wind, section_counts, progress=None):

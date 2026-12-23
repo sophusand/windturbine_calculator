@@ -7,3 +7,6 @@ exports/*
 # saved designs are the user's own files too
 designs/*
 !designs/.gitkeep
+
+# made by start.command
+venv/

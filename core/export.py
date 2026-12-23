@@ -1,18 +1,19 @@
 """
 Export the blade for Fusion 360.
 
-Writes the combined .json format that YBlade v3 imports: the stations
+Writes the combined .json format that YBlade imports: the stations
 (radius, chord, twist) and the outline of the section at each of them. The
 section changes along the blade -- thick at the root, thin at the tip -- so
 every station carries its own outline, all with the same number of points in
-the same order. That is the only export: everything else (STL, drawings) is
+the same order. With the choices from the app ("build", see parts.py) YBlade v5
+also makes the hub, splits the blade and puts the rotor together. That is the only export: everything else (STL, drawings) is
 made from the solid in Fusion.
 """
 import json
 import os
 
-from . import airfoil
-from .design import Design, PITCH_AXIS, stations, section_coordinates, thickness_ratio
+from . import airfoil, parts
+from .design import Design, stations, section_coordinates, thickness_ratio
 
 EXPORT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "exports")
@@ -23,17 +24,19 @@ def _safe(name):
     return (name or "vinge").replace("/", "_").replace("\\", "_")
 
 
-def export_blade(design: Design, filename=None, n_stations=25):
+def export_blade(design: Design, filename=None, n_stations=25, build=None):
+    """`build` None writes the blade alone, as the classic page does."""
+    extra = parts.for_file(design, build) if build is not None else {}
     st = stations(design, n_stations)
     rows, first = [], None
-    for r, chord, twist, shape in zip(st["r"], st["chord"], st["twist"], st["shape"]):
+    for r, chord, twist, shape, p_axis in zip(st["r"], st["chord"], st["twist"], st["shape"], st["p_axis"]):
         pts = section_coordinates(design, shape, chord)
         if first is None:
             first = pts
         rows.append({
             "pos": float(r), "chord": float(chord), "twist": float(twist),
             "thickness": float(airfoil.thickness_ratio(pts)),
-            "offset_x": 0.0, "offset_y": 0.0, "p_axis": PITCH_AXIS,
+            "offset_x": 0.0, "offset_y": 0.0, "p_axis": float(p_axis),
             "points": [[round(float(x), 6), round(float(y), 6)] for x, y in pts],
         })
 
@@ -55,6 +58,7 @@ def export_blade(design: Design, filename=None, n_stations=25):
         "airfoil": {"name": f"{design.family} (rod)",
                     "coordinates": [[round(float(x), 6), round(float(y), 6)] for x, y in first]},
         "blade": rows,
+        **extra,
     }
 
     os.makedirs(EXPORT_DIR, exist_ok=True)

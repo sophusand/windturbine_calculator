@@ -24,8 +24,8 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from core import airfoil, analysis, autodesign, designs, dyno, energy, export, measured, polars, tuning  # noqa: E402
-from core.design import Design, blade_surface, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
+from core import airfoil, analysis, autodesign, designs, dyno, energy, export, measured, parts, polars, tuning  # noqa: E402
+from core.design import Design, TIPS, blade_surface, stations, thickness_ratio, DESIGN_WIND  # noqa: E402
 from core.generator import Generator, Drivetrain  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8765"))
@@ -214,6 +214,8 @@ def geometry(design):
                         "alpha_stall": glide["alpha_stall"]},
             "tip_radius": design.tip_radius, "swept_area": design.swept_area,
             "hub_radius": design.hub_radius, "blades": design.blades,
+            "tip": {"shape": design.tip_shape, "length": design.tip_length, "sweep": design.tip_sweep,
+                    "end_chord": float(st["chord"][-1]), "end_thickness": float(thick[-1] * st["chord"][-1])},
             "surface": blade_surface(design)}
 
 
@@ -223,14 +225,35 @@ def handle_api(path, payload):
     if path == "/api/options":
         return {"families": [dict(v, key=k) for k, v in airfoil.FAMILIES.items()],
                 "flows": polars.FLOWS,
+                "tips": {k: {"label": t["label"], "short": t["short"]} for k, t in TIPS.items()},
                 "energy": {"mean_wind": energy.DEFAULT_MEAN_WIND,
                            "stop_wind": energy.STOP_WIND},
-                "defaults": {"design": Design().to_dict(),
+                "hub": parts.HUB,
+                # the page opens with the club's hub, which fits blades of any length
+                "defaults": {"design": Design(hub_radius=parts.CLUB_HUB).to_dict(),
+                             "build": parts.DEFAULTS,
                              "generator": Generator().to_dict(),
                              "drivetrain": Drivetrain().to_dict()}}
 
     if path == "/api/geometry":
-        return geometry(Design.from_dict(payload.get("design")))
+        design = Design.from_dict(payload.get("design"))
+        out = geometry(design)
+        if "build" in payload:
+            try:
+                out["parts"] = parts.plan(design, payload["build"])
+            except (TypeError, ValueError) as e:
+                return {"error": str(e)}
+        return out
+
+    if path == "/api/loads":
+        # one rotor solution: the 3D view asks for it while the wind slider moves
+        try:
+            wind, rpm = float(payload.get("wind", 6.0)), float(payload.get("rpm", 0.0))
+            if not (0.0 < wind <= 60.0 and 0.0 <= rpm <= 20000.0):
+                raise ValueError("vind eller omdrejningstal er uden for området")
+            return analysis.blade_loads(Design.from_dict(payload.get("design")), wind, rpm)
+        except (TypeError, ValueError) as e:
+            return {"error": str(e)}
 
     if path == "/api/analyse":
         return {"job": job_analyse(payload)}
@@ -296,8 +319,11 @@ def handle_api(path, payload):
         design = Design.from_dict(payload.get("design"))
         name = payload.get("name") or "vinge"
         n = int(payload.get("stations", 25))
-        p, nsec, npts = export.export_blade(design, name, n_stations=n)
-        return {"path": p, "sections": nsec, "points": npts}
+        try:
+            p, nsec, npts = export.export_blade(design, name, n_stations=n, build=payload.get("build"))
+        except ValueError as e:
+            return {"error": str(e)}
+        return {"path": p, "sections": nsec, "points": npts, "build": payload.get("build") is not None}
 
     if path.startswith("/api/job/"):
         jid = path.rsplit("/", 1)[-1]
@@ -349,13 +375,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)     # no icon; saying so keeps the browser console clean
             self.end_headers()
             return
-        rel = "index.html" if path in ("/", "") else path.lstrip("/")
+        if path == "/klassisk":         # without the slash its files would not be found
+            self.send_response(301)
+            self.send_header("Location", "/klassisk/")
+            self.end_headers()
+            return
+        rel = path.lstrip("/")
+        if not rel or rel.endswith("/"):
+            rel += "index.html"
         full = os.path.normpath(os.path.join(HERE, "web", rel))
         if not full.startswith(os.path.join(HERE, "web")) or not os.path.isfile(full):
             self._send(404, "ikke fundet", "text/plain; charset=utf-8")
             return
         ctype = {".html": "text/html; charset=utf-8",
                  ".js": "text/javascript; charset=utf-8",
+                 ".json": "application/json; charset=utf-8",
                  ".css": "text/css; charset=utf-8"}.get(os.path.splitext(full)[1],
                                                         "application/octet-stream")
         with open(full, "rb") as f:

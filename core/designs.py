@@ -2,7 +2,7 @@
 Saved designs.
 
 A design file holds everything the analysis needs -- design, generator,
-drivetrain and mean wind -- plus a name and an optional list of measurements
+drivetrain and mean wind -- what to build of it in Fusion (core/parts.py), plus a name and an optional list of measurements
 on the real turbine (core/measured.py). They are plain JSON in designs/, one
 file per design, named after the design.
 
@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import asdict, fields
 from datetime import datetime
 
-from . import energy, export, measured
+from . import energy, export, measured, parts
 from .numbers import finite
 from .design import Design
 from .generator import Generator, Drivetrain
@@ -88,8 +88,10 @@ def normalise(data):
     if mean_wind <= 0.0:
         raise ValueError("Gennemsnitsvinden skal være over 0 m/s")
     measurements = measured.clean(data.get("measurements"))
+    design = _clean(Design, data.get("design"), "design")
     out = {
-        "design": _clean(Design, data.get("design"), "design"),
+        "design": design,
+        "build": parts.clean(data.get("build"), Design.from_dict(design)),
         "generator": _clean(Generator, data.get("generator"), "generator"),
         "drivetrain": _clean(Drivetrain, data.get("drivetrain"), "drivetrain"),
         "mean_wind": mean_wind,
@@ -187,6 +189,7 @@ def load(name, source="design", folder=None, export_folder=None):
         if not isinstance(meta, dict) or not isinstance(meta.get("design"), dict):
             raise ValueError(f"'{name}' har ingen designdata (meta.design) — den er ikke "
                              "eksporteret fra Vindmølle Designer")
+        design = _clean(Design, meta["design"], "design")
         return {"source": "export", "name": unicodedata.normalize("NFC", str(name)).strip(),
-                "design": _clean(Design, meta["design"], "design")}
+                "design": design, "build": parts.clean(data.get("build"), Design.from_dict(design))}
     raise ValueError(f"Ukendt kilde: {source!r}")

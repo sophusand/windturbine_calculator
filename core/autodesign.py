@@ -62,7 +62,9 @@ def candidates(design: Design):
                     if fam["shape_is_thickness"] and tt > tr:
                         continue        # a tip thicker than the root is never wanted
                     d = replace(design, design_alpha=a, chord_max=c, shape_root=tr, shape_tip=tt)
-                    st = stations(d, 25)
+                    # a shaped tip is meant to end thin; what counts is the blade before it
+                    plain = replace(d, tip_shape="straight")
+                    st = stations(plain, 25)
                     if thickness_ratio(d, st["shape"][-1], st["chord"][-1]) * st["chord"][-1] * 1000 < MIN_TIP_MM:
                         too_thin += 1
                         continue
@@ -103,9 +105,10 @@ def _check(args):
     best = passed[0]
     chosen = replace(dr, gear_ratio=best["gear_ratio"], load_ohm=best["load_ohm"])
     res = analyse(d, g, chosen)
+    plain = replace(d, tip_shape="straight")
     safety = {s["case"]: s["safety_factor"] for s in res["structure"]}
     mass = next((s["blade_mass"] for s in res["structure"]), None)
-    st = stations(d, 25)
+    st = stations(plain, 25)       # tip numbers before the tip is shaped, as in candidates()
     return {
         "design": {k: design[k] for k in ("design_alpha", "chord_max", "shape_root", "shape_tip")},
         "gear_ratio": best["gear_ratio"], "load_ohm": best["load_ohm"],

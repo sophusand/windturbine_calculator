@@ -19,6 +19,18 @@ DESIGN_WIND = 5.0
 
 PITCH_AXIS = 0.25      # sections are stacked on their quarter-chord points
 
+# How the blade ends. "hold" is the point on the chord that stays in line while
+# the chord shrinks: 0.5 rounds both edges alike, 0.8 lets the leading edge do
+# most of the curving, so the tip points backwards.
+TIPS = {
+    "straight": {"label": "Lige (skåret af)", "short": "lige"},
+    "rounded": {"label": "Afrundet", "short": "afrundet", "hold": 0.5},
+    "swept": {"label": "Bagudfejet", "short": "bagudfejet", "hold": 0.8},
+}
+TIP_END = 0.30              # chord at the very end / chord without a shaped tip
+TIP_END_THICKNESS = 0.0012  # m, but never thinner than this: three 0.4 mm lines
+TIP_STATIONS = 9            # stations in the shaped part, closest together at the end
+
 
 @dataclass
 class Design:
@@ -35,6 +47,11 @@ class Design:
     design_alpha: float = 6.0     # deg, angle of attack at the design point
     chord_max: float = 0.090      # m, cap on the root chord
     te_thickness: float = 0.0008  # m, trailing edge as printed
+
+    # --- tip ---
+    tip_shape: str = "straight"   # see TIPS
+    tip_length: float = 0.040     # m, how much of the outer blade is shaped
+    tip_sweep: float = 0.015      # m, how far back the end sits (swept only)
 
     # --- environment / solver ---
     rho: float = 1.225            # kg/m3
@@ -53,6 +70,13 @@ class Design:
             self.shape_tip = float(np.clip(self.shape_tip, fam["shape_min"], fam["shape_max"]))
         if self.flow not in polars.FLOWS:
             self.flow = "n9"
+        if self.tip_shape not in TIPS:
+            self.tip_shape = "straight"
+        # inside the outer quarter the tip leaves the 75 % radius, where the
+        # chord is sized, alone; a sweep of half the length leans 45 degrees at
+        # the end, about what prints without support
+        self.tip_length = float(np.clip(self.tip_length, 0.01, max(0.01, 0.25 * self.blade_length)))
+        self.tip_sweep = float(np.clip(self.tip_sweep, 0.0, 0.5 * self.tip_length))
         self.blades = int(round(self.blades))
         self.sections = int(round(self.sections))
 
@@ -118,13 +142,42 @@ def reference_lift(design: Design):
     return float(cl)
 
 
-def chord_at(design: Design, r, cl_ref=None):
+def _full_chord(design: Design, r, cl_ref):
     """Schmitz chord, with the root held to chord_max through a smooth minimum
     so the planform has no kink for the loft to trip over."""
-    cl_ref = cl_ref or reference_lift(design)
     c = _schmitz_chord(design, np.asarray(r, float), cl_ref)
     p = 8.0
     return (design.chord_max ** -p + c ** -p) ** (-1.0 / p)
+
+
+def planform(design: Design, r, cl_ref=None):
+    """Chord and pitch axis at r, with the shaped tip.
+
+    The chord follows an ellipse from the full chord where the tip starts to a
+    small flat end. Sections are moved along their chord by moving the pitch
+    axis (a fraction of the chord, so it may lie outside 0..1). YBlade v3 stacks
+    sections on p_axis but ignores offset_x/offset_y, so this is the way that
+    reaches Fusion.
+    """
+    cl_ref = cl_ref or reference_lift(design)
+    r = np.asarray(r, float)
+    full = _full_chord(design, r, cl_ref)
+    if design.tip_shape == "straight":
+        return full, np.full_like(full, PITCH_AXIS)
+    u = np.clip((r - (design.tip_radius - design.tip_length)) / design.tip_length, 0.0, 1.0)
+    at_tip = float(_full_chord(design, design.tip_radius, cl_ref))
+    thick = thickness_ratio(design, design.shape_tip, at_tip) * at_tip
+    end = float(np.clip(TIP_END_THICKNESS / thick, TIP_END, 1.0))
+    f = np.sqrt(1.0 - (1.0 - end ** 2) * u ** 2)
+    hold = TIPS[design.tip_shape]["hold"]
+    axis = hold - (hold - PITCH_AXIS) / f
+    if design.tip_shape == "swept":
+        axis = axis - design.tip_sweep * u ** 2 / (full * f)
+    return full * f, axis
+
+
+def chord_at(design: Design, r, cl_ref=None):
+    return planform(design, r, cl_ref)[0]
 
 
 def twist_at(design: Design, r):
@@ -134,11 +187,12 @@ def twist_at(design: Design, r):
 
 
 def _pack(design, r, dr, cl_ref):
-    chord = chord_at(design, r, cl_ref)
+    chord, p_axis = planform(design, r, cl_ref)
     omega = design.design_tsr * DESIGN_WIND / design.tip_radius
     return {
         "r": r, "dr": dr,
         "chord": chord,
+        "p_axis": p_axis,
         "twist": twist_at(design, r),
         "shape": shape_at(design, r),
         "reynolds": np.hypot(DESIGN_WIND * 2.0 / 3.0, omega * r) * chord / NU,
@@ -159,8 +213,15 @@ def blade_geometry(design: Design, n=None):
 
 def stations(design: Design, n=25):
     """Sections for CAD: evenly spaced and including the root and the tip, so
-    the lofted blade is exactly blade_length long."""
-    r = np.linspace(design.hub_radius, design.tip_radius, n)
+    the lofted blade is exactly blade_length long. A shaped tip gets its own
+    stations on top, close together at the end where the outline turns fastest."""
+    if design.tip_shape == "straight":
+        r = np.linspace(design.hub_radius, design.tip_radius, n)
+    else:
+        start = design.tip_radius - design.tip_length
+        inner = max(3, int(round(n * (1.0 - design.tip_length / design.blade_length))))
+        u = np.sin(np.linspace(0.0, np.pi / 2.0, TIP_STATIONS + 1))[1:]
+        r = np.concatenate([np.linspace(design.hub_radius, start, inner), start + u * design.tip_length])
     return _pack(design, r, np.gradient(r), reference_lift(design))
 
 
@@ -180,14 +241,18 @@ def blade_surface(design: Design, n_stations=25, n=20):
     The same frame YBlade v3 builds the blade in, in Fusion 360: the blade runs
     along z from the rotor centre, each section lies in an xy plane with its
     pitch axis on the z axis, turned by its twist about z, and the rotor axis
-    is y. Fewer points per surface than the export: it only has to look right.
+    is y. Each section is centred on its own thickness at the pitch axis, as YBlade
+    does it. Fewer points per surface than the export: it only has to look right.
     """
     st = stations(design, n_stations)
     rings = []
-    for r, c, tw, s in zip(st["r"], st["chord"], st["twist"], st["shape"]):
+    for r, c, tw, s, p in zip(st["r"], st["chord"], st["twist"], st["shape"], st["p_axis"]):
         pts = section_coordinates(design, s, c, n)
-        x = (pts[:, 0] - PITCH_AXIS) * c
-        y = pts[:, 1] * c
+        x = (pts[:, 0] - p) * c
+        nose = int(np.argmin(pts[:, 0]))
+        top = np.interp(p, pts[nose::-1, 0], pts[nose::-1, 1])
+        bottom = np.interp(p, pts[nose:, 0], pts[nose:, 1])
+        y = (pts[:, 1] - 0.5 * (top + bottom)) * c
         a = np.radians(tw)
         ring = np.column_stack([x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a),
                                 np.full(len(x), r)]) * 1000.0

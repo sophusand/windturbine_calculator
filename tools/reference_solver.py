@@ -1,5 +1,5 @@
 """
-The Python-BEM solver (calculation.py in the repository root), callable without
+The Python-BEM solver (calculation.py in ../Python-BEM), callable without
 its Qt GUI. The app used this until November 2026; it is kept so the app's own
 solver (core/bem.py) can be checked against an independent implementation --
 see crosscheck.py.
@@ -14,7 +14,8 @@ import types
 
 import numpy as np
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# github.com/mihasm/Python-BEM, downloaded next to this project's folder
+REPO_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "Python-BEM")
 
 # 1. bem.py imports PyQt5 and the whole UI package, and xfoil.py imports
 #    `data_path` from it. That circular import only resolves when bem.py runs as

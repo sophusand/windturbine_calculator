@@ -17,7 +17,8 @@ const LIGHT = (() => {             // from the upper left, towards the viewer
   return v.map(c => c / n);
 })();
 const SECTION_EVERY = 3;          // a section line on every third station shows the twist
-const START = { blade: { yaw: 0.3, pitch: 0.55 }, rotor: { yaw: 0.0, pitch: 0.0 } };
+const TIP_PART = 0.3;             // "Spidsen" fills the view with this much of the blade
+const START = { blade: { yaw: 0.3, pitch: 0.55 }, tip: { yaw: 0.2, pitch: 0.35 }, rotor: { yaw: 0.0, pitch: 0.0 } };
 
 class BladeView {
   constructor(canvas) {
@@ -84,7 +85,7 @@ class BladeView {
       // each blade turned about the rotor axis (model y)
       const a = 2 * Math.PI * k / copies, c = Math.cos(a), s = Math.sin(a);
       const ids = this.rings.map(ring => ring.map(([x, y, z]) => {
-        if (this.mode === 'blade') return add(z, -x, y);   // span right, leading edge up
+        if (this.mode !== 'rotor') return add(z, -x, y);   // span right, leading edge up
         return add(x * c + z * s, -x * s + z * c, y);
       }));
       for (let i = 0; i + 1 < ids.length; i++) {
@@ -124,8 +125,13 @@ class BladeView {
     this.verts = verts;
     this.tris = tris;
     // fit: the middle of the model at the centre, its farthest point inside the view
-    const lo = [0, 1, 2].map(i => Math.min(...verts.map(v => v[i])));
-    const hi = [0, 1, 2].map(i => Math.max(...verts.map(v => v[i])));
+    let seen = verts;
+    if (this.mode === 'tip') {        // x is the span here
+      const root = this.rings[0][0][2], end = this.rings[this.rings.length - 1][0][2];
+      seen = verts.filter(v => v[0] >= end - TIP_PART * (end - root));
+    }
+    const lo = [0, 1, 2].map(i => Math.min(...seen.map(v => v[i])));
+    const hi = [0, 1, 2].map(i => Math.max(...seen.map(v => v[i])));
     this.centre = lo.map((l, i) => (l + hi[i]) / 2);
     this.radius = Math.max(...verts.map(v => Math.hypot(v[0] - this.centre[0], v[1] - this.centre[1],
                                                         v[2] - this.centre[2])));
@@ -153,7 +159,7 @@ class BladeView {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     // one blade: as large as its length and chord allow in the wide view;
     // the rotor: round, so its farthest point decides. Fixed while turning.
-    const fit = this.mode === 'blade'
+    const fit = this.mode !== 'rotor'
       ? Math.min(0.88 * w / this.extent[0], 0.6 * h / Math.max(this.extent[1], this.extent[2]))
       : 0.46 * Math.min(w, h) / this.radius;
     const scale = fit * this.zoom;

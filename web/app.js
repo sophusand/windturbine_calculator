@@ -8,10 +8,11 @@ const SLIDERS = {
   design_alpha: { dec: 1 }, chord_max: { dec: 0, scale: 1000 },
   gear_ratio: { dec: 2, group: 'drivetrain' }, load_ohm: { dec: 1, group: 'drivetrain' },
   sections: { dec: 0 },
+  tip_length: { dec: 0, scale: 1000 }, tip_sweep: { dec: 0, scale: 1000 },
 };
 const GEN_FIELDS = ['ke', 'v_drop', 'r0', 'r1', 'friction0', 'friction1', 'max_current', 'tested_rpm'];
 // what the form shows of the design and the drivetrain; the rest lives in `extra`
-const FORM_DESIGN = Object.keys(SLIDERS).filter(k => !SLIDERS[k].group).concat(['family', 'flow']);
+const FORM_DESIGN = Object.keys(SLIDERS).filter(k => !SLIDERS[k].group).concat(['family', 'flow', 'tip_shape']);
 const FORM_DRIVE = ['gear_ratio', 'load_ohm', 'gear_efficiency'];
 
 let options = null;
@@ -19,11 +20,15 @@ let defaults = null;
 let lastAnalysis = null;
 let lastGeometry = null;
 let bladeView = null;
+let build = null;         // what Fusion shall make (core/parts.py), lengths in m
+let lastParts = null;     // what the server says about it
 let lastEnergy = null;
 let lastTuning = null;
 let lastBody = null;      // what the shown analysis was computed with
+let lastExport = '';      // the design in the newest export, as JSON
 let busy = false;
 let geomTimer = null;
+let geometrySeq = 0;
 let energyTimer = null;
 let energySeq = 0;
 // Values from an opened design that have no slider (trailing edge, air density,
@@ -60,6 +65,9 @@ function designFromForm() {
     chord_max: +$('chord_max').value,
     sections: +$('sections').value,
     flow: $('flow').value,
+    tip_shape: $('tip_shape').value,
+    tip_length: +$('tip_length').value,
+    tip_sweep: +$('tip_sweep').value,
   });
 }
 
@@ -79,6 +87,49 @@ function drivetrainFromForm() {
 
 function payload() {
   return { design: designFromForm(), generator: generatorFromForm(), drivetrain: drivetrainFromForm() };
+}
+
+const usesClubHub = d => Math.abs(d.hub_radius - options.hub.root / 1000) < 5e-4;
+
+/* The choices for Fusion on the form, from `build`. */
+function showBuild() {
+  const mm = v => +(v * 1000).toFixed(2);
+  $('b_split').checked = build.split;
+  $('b_rotor').checked = build.rotor;
+  $('b_cut').value = build.cut_at ? mm(build.cut_at) : '';
+  $('b_pin').value = mm(build.pin);
+  $('b_depth').value = mm(build.pin_depth);
+  $('b_shaft').value = mm(build.shaft);
+}
+
+function readBuild() {
+  // an empty field is 0: the middle for the cut, and refused by the server for the rest
+  const m = id => (parseFloat($(id).value) || 0) / 1000;
+  build = { hub: build.hub, split: $('b_split').checked, rotor: $('b_rotor').checked,
+            cut_at: m('b_cut'), pin: m('b_pin'), pin_depth: m('b_depth'), shaft: m('b_shaft') };
+}
+
+function renderParts() {
+  const out = $('build-out'), p = lastParts;
+  $('split-controls').hidden = !build.split;
+  $('shaft-row').hidden = !build.hub;
+  $('build-measures').hidden = !build.split && !build.hub;
+  if (p && p.problem) $('build-measures').open = true;       // the measure to change is in there
+  out.className = p && !p.problem ? 'derived' : 'warn';
+  out.innerHTML = !p ? 'Appen skal genstartes: luk terminalvinduet, dobbeltklik på start.command, og genindlæs siden.'
+    : p.problem ? esc(p.problem)
+    : `<b>YBlade laver:</b><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  $('btn-export').disabled = !p || !!p.problem;
+}
+
+/* Every blade is made for the club's hub ("Wing Grabber"), so the radius is fixed.
+   Returns whether the design had another one. */
+function useClubHub() {
+  const other = !usesClubHub(designFromForm());
+  $('hub_radius').value = options.hub.root / 1000;
+  showSlider('hub_radius');
+  build.hub = true;
+  return other;
 }
 
 function familyInfo() {
@@ -134,10 +185,66 @@ async function runJob(path, body, onProgress) {
   }
 }
 
+/* ------------------------------------------------------------ the five steps */
+
+/* Whether the results on screen belong to what the sliders say now. */
+const analysisIsCurrent = () => !!lastBody && JSON.stringify(lastBody) === JSON.stringify(payload());
+
+function updateSteps() {
+  const d = designFromForm();
+  const set = (step, text, state) => {
+    const b = document.querySelector(`#steps [data-step=${step}]`);
+    b.querySelector('small').textContent = text;
+    b.className = state || '';
+  };
+  set('rotor', `${(d.blade_length * 100).toFixed(0)} cm · ${d.blades} blade · TSR ${d.design_tsr.toFixed(1)}`);
+  set('blade', `${familyInfo().label.replace(/\s*\(.*\)\s*$/, '')} · ${d.design_alpha.toFixed(1)}°`);
+  set('tip', options.tips[d.tip_shape].short);
+  const current = analysisIsCurrent();
+  if (!lastAnalysis || !current) set('check', 'regner...');
+  else {
+    const open = lastAnalysis.checks.filter(c => c.state !== 'ok').length;
+    set('check', open ? `${open} ting at se på` : 'alt er i orden', open ? 'stale' : 'done');
+  }
+  const exported = lastExport === JSON.stringify([d, build]);
+  set('export', exported ? 'gemt i exports/' : lastExport ? 'ændret siden eksport' : 'til Fusion 360',
+      exported ? 'done' : lastExport ? 'stale' : '');
+  updateStrip();
+  renderReady(current);
+  if (lastAnalysis) {
+    $('checks-note').innerHTML = current ? 'Gennemgå listen, før du eksporterer og printer.'
+      : '<b>Du har ændret noget.</b> Listen bliver opdateret om et øjeblik.';
+  }
+}
+
+/* The same list in short, next to the export button. */
+function renderReady(current) {
+  const open = current ? lastAnalysis.checks.filter(c => c.state !== 'ok') : [];
+  $('export-ready').innerHTML = !current ? '<p class="derived">Regner på bladet...</p>'
+    : !open.length ? '<p class="derived">Alle punkter på listen er i orden.</p>'
+    : `<p class="warn">Se på det her, før du printer: ${open.map(c => esc(c.title.toLowerCase())).join(', ')}. ` +
+      `Listen står under trin 4.</p>`;
+}
+
+function renderChecks(result) {
+  const word = { ok: 'OK', warn: 'Se på', bad: 'Ret' };
+  $('checks-out').innerHTML = result.checks.map(c =>
+    `<li><span class="badge ${c.state}">${word[c.state]}</span><b>${esc(c.title)}</b>` +
+    `<span>${esc(c.text)}</span></li>`).join('');
+}
+
 /* --------------------------------------------------------------- blade shape */
 
 async function refreshGeometry() {
   const d = designFromForm();
+  updateSteps();
+  document.querySelectorAll('#tip-cards button').forEach(b =>
+    b.setAttribute('aria-pressed', b.dataset.tip === d.tip_shape));
+  scheduleCompute();
+  $('tip-controls').hidden = d.tip_shape === 'straight';
+  $('tip-sweep-row').hidden = d.tip_shape !== 'swept';
+  $('club-hub-note').textContent = `Wing Grabber-navet til ${d.blades} blade passer til alle bladlængder. ` +
+    'Trin 4 viser, om foden kan holde.';
   const R = d.hub_radius + d.blade_length;
   $('rotor-derived').innerHTML =
     `Rotor-radius <b>${R.toFixed(2)} m</b> &middot; ` +
@@ -145,10 +252,25 @@ async function refreshGeometry() {
     `fejet areal <b>${(Math.PI * R * R).toFixed(2)} m²</b>`;
   $('thickness-controls').hidden = !familyInfo().shape_is_thickness;
 
-  const g = await api('/api/geometry', { design: d });
-  if (g.error) return;
+  const asked = ++geometrySeq;
+  const g = await api('/api/geometry', { design: d, build });
+  if (g.error || asked !== geometrySeq) return;      // a newer question is on its way
   lastGeometry = g;
-  bladeView.setSurface(g.surface, g.hub_radius, g.blades);
+  lastParts = g.parts || null;
+  renderParts();
+  bladeView.setSurface(g.surface, g.hub_radius, g.blades, build.shaft * 1000);
+  bladeView.setCut(lastParts && lastParts.cut);
+  drawGeometry(g);
+
+  const t = g.tip, mm = v => (v * 1000).toFixed(0);
+  $('tip-derived').innerHTML = t.shape === 'straight'
+    ? 'Vingen ender i et lige snit. Vælg en anden form for at runde den af.'
+    : `De yderste <b>${mm(t.length)} mm</b> formes` +
+      (t.shape === 'swept' ? `, og spidsen peger <b>${mm(t.sweep)} mm</b> bagud` : '') +
+      `. Den ender <b>${mm(t.end_chord)} mm</b> bred og ${(t.end_thickness * 1000).toFixed(1)} mm tyk.` +
+      (t.length < d.tip_length - 1e-9 ? ' Længden kan højst være en fjerdedel af bladet.' : '') +
+      (t.shape === 'swept' && t.sweep < d.tip_sweep - 1e-9
+        ? ' Fejningen kan højst være halvdelen af længden, ellers hænger printet for meget.' : '');
 
   const s = g.section;
   const margin = s.alpha_stall - d.design_alpha;
@@ -159,16 +281,6 @@ async function refreshGeometry() {
     `<b>${margin.toFixed(1)}°</b> til stall.`;
   // the slider moves in half degrees; the button is pointless once it is there
   $('btn-alpha-best').disabled = Math.abs(Math.round(s.alpha_best * 2) / 2 - d.design_alpha) < 1e-9;
-
-  drawChart($('chart-chord'), {
-    title: 'Korde', series: [{ points: g.radius.map((r, i) => [r * 1000, g.chord[i] * 1000]) }],
-    xLabel: 'radius (mm)', yLabel: 'korde (mm)', yZero: true,
-  });
-  drawChart($('chart-twist'), {
-    title: 'Vridning',
-    series: [{ points: g.radius.map((r, i) => [r * 1000, g.twist[i]]), color: '#c2612f' }],
-    xLabel: 'radius (mm)', yLabel: 'vridning (°)',
-  });
 
   const step = Math.max(1, Math.round((g.radius.length - 1) / 8));
   let rows = '';
@@ -183,6 +295,29 @@ async function refreshGeometry() {
     `<div class="table-scroll"><table><thead><tr><th>Radius <span class="u">(mm)</span></th>` +
     `<th>Korde <span class="u">(mm)</span></th><th>Vridning <span class="u">(°)</span></th><th>Tykkelse <span class="u">(%)</span></th><th>Tykkelse <span class="u">(mm)</span></th>` +
     `</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+/* Every chart again, at the width it has now: a canvas in a hidden step or tab
+   has none, so this runs whenever one comes into view. */
+function redrawAll() {
+  if (lastGeometry) drawGeometry(lastGeometry);
+  if (!lastAnalysis) return drawEmptyCharts();
+  renderRotor(lastAnalysis);      // also the power chart
+  renderTorque(lastAnalysis);
+  drawMeasureChart(lastAnalysis);
+  if (lastEnergy) renderEnergy(lastEnergy, lastAnalysis);
+}
+
+function drawGeometry(g) {
+  drawChart($('chart-chord'), {
+    title: 'Korde', series: [{ points: g.radius.map((r, i) => [r * 1000, g.chord[i] * 1000]) }],
+    xLabel: 'radius (mm)', yLabel: 'korde (mm)', yZero: true,
+  });
+  drawChart($('chart-twist'), {
+    title: 'Vridning',
+    series: [{ points: g.radius.map((r, i) => [r * 1000, g.twist[i]]), color: CHART_COLORS[1] }],
+    xLabel: 'radius (mm)', yLabel: 'vridning (°)',
+  });
 }
 
 /* ------------------------------------------------------------------- results */
@@ -236,11 +371,11 @@ function drawPowerChart(result) {
     title: 'Effekt',
     series: [
       { label: 'rotoren kan give', points: rotorPts(result), color: CHART_COLORS[0] },
-      { label: 'elektrisk ud', points: elecPts(result), color: '#c2612f' },
+      { label: 'elektrisk ud', points: elecPts(result), color: CHART_COLORS[1] },
       { label: 'målt', points: measurements.map(m => [m.wind, m.power]), color: MEASURED_COLOR,
         pointsOnly: true, markerRadius: 4.5 },
     ].concat(ref ? refSeries([{ points: rotorPts(ref), color: CHART_COLORS[0] },
-                              { points: elecPts(ref), color: '#c2612f' }]) : []),
+                              { points: elecPts(ref), color: CHART_COLORS[1] }]) : []),
     xLabel: 'vindhastighed (m/s)', yLabel: 'effekt (W)', yZero: true,
   });
 }
@@ -267,14 +402,14 @@ function renderTorque(result) {
     label: `${v} m/s`, points: curves[v].filter(p => p[0] <= xMax), markers: false, color: color[v],
   }));
   series.push({ label: 'gear + generator + belastning', points: result.chart.load_line,
-                color: '#7a828c', dashed: true, markers: false });
+                color: '#9db1bf', dashed: true, markers: false });
   if (ref) {
     const refSpeeds = Object.keys(ref.torque).sort((a, b) => +a - +b);
     series.push(...refSeries(refSpeeds.map(v => (
       { points: ref.torque[v].filter(p => p[0] <= xMax), color: color[v] }))));
     // the reference's own gear and load, dotted, so it is not taken for this one's
     if (!sameCurve(ref.load_line, result.chart.load_line)) {
-      series.push({ points: ref.load_line, color: '#a3aab3', dashed: [2, 3], markers: false,
+      series.push({ points: ref.load_line, color: '#6f8797', dashed: [2, 3], markers: false,
                     legend: false });
     }
   }
@@ -283,7 +418,7 @@ function renderTorque(result) {
     .filter(o => o.ok && byNumericKey(curves, o.wind))
     .map(o => [o.rotor_rpm, interpAt(byNumericKey(curves, o.wind), o.rotor_rpm)])
     .filter(p => p[1] !== null);
-  if (pts.length) series.push({ label: 'arbejdspunkt', points: pts, color: '#a52a2a',
+  if (pts.length) series.push({ label: 'arbejdspunkt', points: pts, color: '#f3f6f7',
                                 pointsOnly: true, markerRadius: 5 });
   drawChart($('chart-torque'), {
     title: 'Rotorens moment mod omdrejninger',
@@ -378,6 +513,7 @@ async function updateEnergy() {
     return;
   }
   lastEnergy = e;
+  updateStrip();
   renderEnergy(e, lastAnalysis);
   if (reference) renderReference();
 }
@@ -453,7 +589,7 @@ function renderStructure(result) {
 
 /* ------------------------------------------- measured on the real turbine */
 
-const MEASURED_COLOR = '#33405c';
+const MEASURED_COLOR = '#f3f6f7';
 const MEASURE_KEYS = ['wind', 'power', 'current'];
 let measureRows = [];      // the table as typed, so a half-written row stays put
 let lastMeasured = null;
@@ -601,9 +737,9 @@ function drawMeasureChart(result) {
   drawChart(chart, {
     title: 'Elektrisk effekt: beregnet og målt',
     series: [
-      { label: 'beregnet', points: ops.map(o => [o.wind, o.power]), color: '#c2612f' },
+      { label: 'beregnet', points: ops.map(o => [o.wind, o.power]), color: CHART_COLORS[1] },
       { label: '75 % af beregnet', points: ops.map(o => [o.wind, 0.75 * o.power]),
-        color: '#7a828c', dashed: true, markers: false },
+        color: '#9db1bf', dashed: true, markers: false },
       { label: 'målt', points: measurements.map(m => [m.wind, m.power]), color: MEASURED_COLOR,
         pointsOnly: true, markerRadius: 5 },
     ],
@@ -729,8 +865,8 @@ function renderAuto(res) {
           `Vægten er for ét blad printet med 4 vægge og ca. 25 % fyld.</p>`;
   if (res.best.some(c => c.beyond_tested)) {
     html += `<p class="warn">Røde generator-omdrejninger er over de ${res.limits.tested_rpm.toFixed(0)} o/min, ` +
-            `generatoren er målt ved. Sæt flueben ved "Kun inden for de målte omdrejninger" under ` +
-            `"Generator og drivlinje" og søg igen for kun at se blade, der holder sig under.</p>`;
+            `generatoren er målt ved. Sæt flueben ved "Kun inden for de målte omdrejninger" til venstre, ` +
+            `og søg igen for kun at se blade, der holder sig under.</p>`;
   }
   $('auto-out').innerHTML = html;
   $('auto-out').querySelectorAll('button[data-i]').forEach(b => {
@@ -758,7 +894,7 @@ function useAuto(res, c) {
   set('load_ohm', c.load_ohm);
   refreshGeometry();
   saveLocal();
-  compute();
+  compute(true);
 }
 
 async function findAuto() {
@@ -767,7 +903,7 @@ async function findAuto() {
   $('card-auto').hidden = false;
   $('auto-note').textContent = '';
   $('auto-out').innerHTML = '<p class="placeholder">Afprøver blade — det tager omkring et minut...</p>';
-  $('card-auto').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  revealCard('card-auto');
   showProgress(true, 'Finder det bedste blad...');
   try {
     const body = Object.assign(payload(), { mean_wind: +$('mean_wind').value,
@@ -791,7 +927,7 @@ function useSetting(gear, load) {
   });
   if (lastTuning) renderTuning(lastTuning);
   saveLocal();
-  compute();
+  compute(true);
 }
 
 async function findTuning() {
@@ -799,7 +935,7 @@ async function findTuning() {
   $('card-tuning').hidden = false;
   $('tuning-note').textContent = '';
   $('tuning-out').innerHTML = '<p class="placeholder">Afprøver kombinationer...</p>';
-  $('card-tuning').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  revealCard('card-tuning');
   showProgress(true, 'Finder bedste gear og modstand...');
   try {
     const body = Object.assign(payload(), { mean_wind: +$('mean_wind').value,
@@ -961,7 +1097,7 @@ function useDynoFit() {
   btn.disabled = true;
   if (withFriction) $('dyno-use-friction').checked = true;
   saveLocal();
-  compute();
+  compute(true);
 }
 
 /* ------------------------------------------------- saved and opened designs */
@@ -972,6 +1108,7 @@ const DERIVED = ['tip_radius', 'swept_area'];   // follow from the rest, never s
 /* Everything a design file holds. It is also what this browser keeps between visits. */
 function currentState() {
   return Object.assign(payload(), {
+    build,
     name: $('design-name').value.trim(),
     mean_wind: +$('mean_wind').value,
     measurements,
@@ -1023,6 +1160,10 @@ function applyState(s, designOnly) {
   Object.keys(d).filter(k => !FORM_DESIGN.includes(k) && !DERIVED.includes(k))
     .forEach(k => { extra.design[k] = d[k]; });
 
+  build = Object.assign({}, defaults.build, s.build);
+  if (useClubHub()) moved.push(`nav-radius (nu ${options.hub.root} mm)`);
+  showBuild();
+
   if (!designOnly) {
     const dt = s.drivetrain || {};
     ['gear_ratio', 'load_ohm'].forEach(id => setSlider(id, dt[id]));
@@ -1044,6 +1185,8 @@ function applyState(s, designOnly) {
     $('dyno-out').innerHTML = '';
     dynoFit = null;
   }
+
+  if (d.tip_shape in options.tips) $('tip_shape').value = d.tip_shape;
 
   // results for another design would be misleading too
   lastTuning = null;
@@ -1145,7 +1288,7 @@ async function openDesign() {
     (moved.length ? ` Skyderne kunne ikke vise den gemte værdi præcist og er sat til ` +
                     `den nærmeste: ${moved.join(', ')}.` : '');
   await refreshGeometry();
-  compute();
+  compute(true);
 }
 
 function resetToDefaults() {
@@ -1159,14 +1302,14 @@ function resetToDefaults() {
   $('design-status').textContent = 'Alt er sat tilbage til standard.';
   refreshGeometry();
   // results on screen would belong to the old settings
-  if (lastAnalysis) compute();
+  if (lastAnalysis) compute(true);
 }
 
 /* ------------------------------------------------ compare with a reference */
 
 const REF_KEY = 'vindmoelle-designer.reference';
 const REF_VERSION = 2;          // 2: results carry what the turbine delivers and its stop wind
-const REF_INK = '#1a1d21';     // legend sample for the dashed reference curves
+const REF_INK = '#e9f1f5';     // legend sample for the dashed reference curves
 let reference = null;          // {v, name, set, from, state, result}
 let refEnergy = null;
 let refEnergySeq = 0;
@@ -1414,6 +1557,7 @@ function setBusy(on) {
   updateOpenButton();
   updateRefControls();
   document.querySelectorAll('#tuning-out button').forEach(b => { b.disabled = on; });
+  if (!on) scheduleCompute();     // something may have changed while it ran
 }
 
 function onProgress(f, m) {
@@ -1421,27 +1565,38 @@ function onProgress(f, m) {
   if (m) $('progress-text').textContent = m;
 }
 
-async function compute() {
+let computeSeq = 0;
+
+/* quiet: started by a change rather than a button. It leaves the buttons alone
+   and gives way to anything newer. */
+async function compute(quiet) {
   if (busy) return;
-  setBusy(true);
-  showProgress(true, 'Beregner...');
+  quiet = quiet === true;          // a click passes its event
+  const seq = ++computeSeq;
+  if (!quiet) { setBusy(true); showProgress(true, 'Beregner...'); }
   try {
     const body = payload();
-    const result = await runJob('/api/analyse', body, onProgress);
+    const result = await runJob('/api/analyse', body, quiet ? null : onProgress);
+    if (seq !== computeSeq) return;
     lastAnalysis = result;
     lastBody = body;
     renderRotor(result);
     renderTorque(result);
     renderGenerator(result, body.generator);
     renderStructure(result);
+    renderChecks(result);
+    updateSteps();
     await updateEnergy();
     await updateMeasured();
     renderReference();
   } catch (e) {
-    alert('Beregningen fejlede:\n\n' + e.message);
+    if (!quiet) alert('Beregningen fejlede:\n\n' + e.message);
+    else {
+      console.error(e);
+      $('n-note').textContent = 'beregningen fejlede';
+    }
   } finally {
-    setBusy(false);
-    showProgress(false);
+    if (!quiet) { setBusy(false); showProgress(false); }
   }
 }
 
@@ -1449,6 +1604,7 @@ async function checkConvergence() {
   if (busy) return;
   setBusy(true);
   $('card-convergence').hidden = false;
+  revealCard('card-convergence');
   $('convergence-out').innerHTML = '<p class="placeholder">Beregner...</p>';
   showProgress(true, 'Tjekker konvergens...');
   try {
@@ -1484,24 +1640,23 @@ async function doExport() {
   btn.disabled = true;
   try {
     const d = designFromForm();
-    const name = `vinge_${(d.blade_length * 100).toFixed(0)}cm_tsr${d.design_tsr}_${d.family}`;
-    const res = await api('/api/export', { design: d, name, stations: 25 });
+    const name = `vinge_${(d.blade_length * 100).toFixed(0)}cm_${d.blades}blade_tsr${d.design_tsr}_${d.family}` +
+      (d.tip_shape === 'straight' ? '' : `_${options.tips[d.tip_shape].short}`);
+    const res = await api('/api/export', { design: d, name, stations: 25, build });
     if (res.error) throw new Error(res.error);
+    if (!res.build) throw new Error('Appen skal genstartes: luk terminalvinduet, dobbeltklik på start.command, og genindlæs siden.');
+    lastExport = JSON.stringify([d, build]);
+    updateSteps();
     loadDesignList($('design-list').value);
-    alert(`Eksporteret til:\n\n${res.path}\n\n` +
-          `${res.sections} stationer med ${res.points} profilpunkter i hver.\n\n` +
-          `Importér filen i Fusion 360 med YBlade v3: Utilities -> Add-Ins -> ` +
-          `Scripts and Add-Ins -> YBlade_v3 -> Run -> Choose blade file.`);
+    $('export-out').innerHTML = `<b>Gemt.</b> ${res.sections} stationer i ${esc(res.path.split('/').slice(-2).join('/'))}`;
   } catch (e) {
     alert('Eksport fejlede:\n\n' + e.message);
   } finally {
-    btn.disabled = false;
+    renderParts();
   }
 }
 
 async function askAI(question) {
-  $('card-ai').hidden = false;
-  $('card-ai').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   $('ai-answer').textContent = 'Claude tænker... (det kan tage op til et minut)';
   $('btn-ai-send').disabled = true;
   try {
@@ -1513,6 +1668,7 @@ async function askAI(question) {
         start: lastAnalysis.start,
         best_load: lastAnalysis.best_load,
         structure: lastAnalysis.structure,
+        checks: lastAnalysis.checks,
         energy: lastEnergy && {
           mean_wind: lastEnergy.mean_wind, kwh_year: lastEnergy.kwh_year,
           mean_power: lastEnergy.mean_power, hours_producing: lastEnergy.hours_producing,
@@ -1543,6 +1699,23 @@ function later(fn, ms) {
 async function init() {
   options = await api('/api/options');
   defaults = options.defaults;
+  if (!options.hub) {
+    document.body.textContent = 'Appen skal genstartes: luk terminalvinduet, dobbeltklik på start.command, og genindlæs siden.';
+    return;
+  }
+  build = Object.assign({}, defaults.build);
+
+  bladeView = new Stage3D($('blade3d'));
+  if (!bladeView.gl) {
+    $('slowmo').textContent = '3D-visningen kræver WebGL 2, som er slået fra i denne browser.';
+  }
+  // the bodies Fusion built, so the hub looks as it does there
+  fetch('hub.json').then(r => r.json()).then(h => {
+    bladeView.hubData = h;
+    if (lastGeometry) refreshGeometry();
+  }).catch(e => console.warn('navet kunne ikke hentes', e));
+  initShell();
+  showBuild();
 
   $('family').innerHTML = options.families
     .map(f => `<option value="${f.key}">${f.label}</option>`).join('');
@@ -1551,6 +1724,9 @@ async function init() {
   $('flow').innerHTML = Object.keys(options.flows)
     .map(k => `<option value="${k}">${options.flows[k]}</option>`).join('');
   $('flow').value = defaults.design.flow;
+  $('tip_shape').innerHTML = Object.keys(options.tips)
+    .map(k => `<option value="${k}">${options.tips[k].label}</option>`).join('');
+  $('tip_shape').value = defaults.design.tip_shape;
 
   Object.keys(SLIDERS).forEach(id => {
     const el = $(id), cfg = SLIDERS[id];
@@ -1594,6 +1770,8 @@ async function init() {
 
   $('family').addEventListener('change', applyFamily);
   $('flow').addEventListener('change', refreshGeometry);
+  $('tip_shape').addEventListener('change', () => { setView('tip'); refreshGeometry(); });
+  $('params').addEventListener('input', updateSteps);
   $('btn-compute').addEventListener('click', compute);
   $('btn-export').addEventListener('click', doExport);
   $('btn-convergence').addEventListener('click', checkConvergence);
@@ -1613,25 +1791,22 @@ async function init() {
   $('btn-ref-open').addEventListener('click', e => { e.preventDefault(); pinSaved(); });
   $('ref-list').addEventListener('change', updateRefControls);
   $('btn-ref-clear').addEventListener('click', e => { e.preventDefault(); clearReference(); });
-  // every change to the panel is kept in this browser
+  // every change to the panel is kept in this browser, and calculated again
+  ['input', 'change'].forEach(ev => $('params').addEventListener(ev, () => scheduleCompute()));
+  $('design-name').addEventListener('input', () => {
+    clearTimeout(localTimer);
+    localTimer = setTimeout(saveLocal, 200);
+  });
   ['input', 'change'].forEach(ev => $('params').addEventListener(ev, () => {
     clearTimeout(localTimer);
     localTimer = setTimeout(saveLocal, 200);
   }));
   window.addEventListener('pagehide', saveLocal);
-  $('btn-ai').addEventListener('click', () => askAI(''));
   $('btn-ai-send').addEventListener('click', () => askAI($('ai-question').value));
   $('ai-question').addEventListener('keydown', e => {
     if (e.key === 'Enter') askAI($('ai-question').value);
   });
-  window.addEventListener('resize', () => later(() => {
-    refreshGeometry();
-    if (!lastAnalysis) return drawEmptyCharts();
-    renderRotor(lastAnalysis);      // also the power chart
-    renderTorque(lastAnalysis);
-    drawMeasureChart(lastAnalysis);
-    if (lastEnergy) renderEnergy(lastEnergy, lastAnalysis);
-  }, 200));
+  window.addEventListener('resize', () => later(redrawAll, 150));
 
   // the measurement table: typing, removing a row, adding one
   $('measure-rows').addEventListener('input', e => {
@@ -1660,15 +1835,10 @@ async function init() {
   renderReference();
   if (reference) updateRefEnergy();
 
-  bladeView = new BladeView($('blade3d'));
-  ['blade', 'rotor'].forEach(m => $('v3d-' + m).addEventListener('click', () => {
-    bladeView.setMode(m);
-    $('v3d-blade').classList.toggle('on', m === 'blade');
-    $('v3d-rotor').classList.toggle('on', m === 'rotor');
-  }));
   $('btn-auto').addEventListener('click', findAuto);
   // QBlade's Schmitz optimisation sets each section to its best glide angle;
   // here one angle is used for the whole blade, so take the one at 75 % radius
+  $('build').addEventListener('input', () => { readBuild(); renderParts(); later(refreshGeometry, 150); });
   $('btn-alpha-best').addEventListener('click', () => {
     if (!lastGeometry) return;
     const el = $('design_alpha');
@@ -1677,6 +1847,10 @@ async function init() {
   });
   drawEmptyCharts();
   await refreshGeometry();
+  tab = 'checks';
+  setTab(tab);
+  goToStep('rotor');
+  scheduleCompute(0);
   await loadDesignList();
 }
 
