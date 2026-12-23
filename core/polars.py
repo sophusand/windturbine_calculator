@@ -18,7 +18,7 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 # "n9": smooth surface in calm air. "n5": rough surface or turbulent air, where
 # the boundary layer trips earlier (the XFOIL e^N transition parameter).
-FLOWS = {"n9": "Glat overflade, rolig luft", "n5": "Ru overflade eller turbulent luft"}
+FLOWS = {"n9": "Smooth surface, calm air", "n5": "Rough surface or turbulent air"}
 
 _cache = {}
 

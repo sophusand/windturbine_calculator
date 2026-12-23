@@ -47,7 +47,7 @@ def export_blade(design: Design, filename=None, n_stations=25, build=None):
             "rotor_type": "HAWT",
             "num_blades": design.blades,
             "units": "Meter",
-            "generated_by": "Vindmølle Designer",
+            "generated_by": "Wind Turbine Designer",
             "design": design.to_dict(),
             "note": ("Every station has its own section outline in 'points' "
                      "(trailing edge -> upper side -> nose -> lower side). "

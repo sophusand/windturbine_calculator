@@ -44,9 +44,9 @@ def _printer(design):
     length = design.blade_length * 1000.0
     parts = int(np.ceil(length / (height - MARGIN)))
     if parts == 1:
-        return "ok", f"{length:.0f} mm kan stå op i {name} i ét stykke."
-    return "ok", (f"Del vingen i {parts} stykker à ca. {length / parts:.0f} mm, så de kan stå op i {name}. "
-                  "Samlingen er ikke med i styrken.")
+        return "ok", f"{length:.0f} mm can stand up in {name} in one piece."
+    return "ok", (f"Split the blade into {parts} pieces of about {length / parts:.0f} mm, so they can stand up in {name}. "
+                  "The joint is not part of the strength.")
 
 
 def ready_to_print(design: Design, gen, result):
@@ -59,47 +59,47 @@ def ready_to_print(design: Design, gen, result):
     safety = [s["safety_factor"] for s in result["structure"] if s["safety_factor"] is not None]
     if safety:
         low = min(safety)
-        add("Styrke", "ok" if low >= MIN_SAFETY else "bad",
-            f"Laveste sikkerhedsfaktor er {low:.1f}; den skal være mindst {MIN_SAFETY:.0f}.")
+        add("Strength", "ok" if low >= MIN_SAFETY else "bad",
+            f"The lowest safety factor is {low:.1f}; it must be at least {MIN_SAFETY:.0f}.")
 
     if has_club_hub(design) and result["structure"]:
         factor, pull = club_foot(result["structure"], result["limits"]["layer_strength"])
         if factor is not None:
-            add("Klubnav", "ok" if factor >= MIN_SAFETY else "bad",
-                f"Bladet trækker op til {pull:.0f} N i foden. Sikkerhedsfaktoren er cirka {factor:.1f}, når bladet "
-                f"printes stående og foden er massiv; den skal være mindst {MIN_SAFETY:.0f}."
-                + ("" if factor >= MIN_SAFETY else " Vælg et kortere blad."))
+            add("Club hub", "ok" if factor >= MIN_SAFETY else "bad",
+                f"The blade pulls up to {pull:.0f} N at the foot. The safety factor is about {factor:.1f} when the blade "
+                f"is printed standing up and the foot is solid; it must be at least {MIN_SAFETY:.0f}."
+                + ("" if factor >= MIN_SAFETY else " Choose a shorter blade."))
 
     start = result["start"]["wind"]
     if start is None:
-        add("Start", "bad", "Møllen starter ikke selv i nogen vind op til 9 m/s.")
+        add("Start", "bad", "The turbine does not start by itself in any wind up to 9 m/s.")
     else:
-        add("Start", "ok" if start <= GOOD_START else "warn", f"Starter selv fra {start:.1f} m/s."
-            + ("" if start <= GOOD_START else " Et lavere gear eller en større korde hjælper."))
+        add("Start", "ok" if start <= GOOD_START else "warn", f"Starts by itself from {start:.1f} m/s."
+            + ("" if start <= GOOD_START else " A lower gear or a larger chord helps."))
 
     usual = [o for o in result["operating"] if o["ok"] and o["wind"] <= 8.0]
     if usual:
         fastest = max(o["tip_speed"] for o in usual)
         limit = result["limits"]["tip_speed"]
-        add("Spidshastighed", "ok" if fastest <= limit else "bad",
-            f"Højst {fastest:.0f} m/s med belastning i vind op til 8 m/s; grænsen er {limit:.0f} m/s.")
+        add("Tip speed", "ok" if fastest <= limit else "bad",
+            f"At most {fastest:.0f} m/s with the load in wind up to 8 m/s; the limit is {limit:.0f} m/s.")
         rpm = max(o["gen_rpm"] for o in usual)
-        add("Generatorens omdrejninger", "ok" if rpm <= gen.tested_rpm else "warn",
-            f"Op til {rpm:.0f} o/min ved 8 m/s; den er målt op til {gen.tested_rpm:.0f}."
-            + ("" if rpm <= gen.tested_rpm else " Derover er tallene regnet videre, ikke målt."))
+        add("Generator speed", "ok" if rpm <= gen.tested_rpm else "warn",
+            f"Up to {rpm:.0f} rpm at 8 m/s; it was measured up to {gen.tested_rpm:.0f}."
+            + ("" if rpm <= gen.tested_rpm else " Above that the numbers are extrapolated, not measured."))
 
     if result["cutout"]["reason"] == "current":
-        add("Strøm", "warn", f"Når {gen.max_current:.1f} A ved {result['cutout']['wind']:.1f} m/s. "
-                             "Stop møllen dér, eller brug en højere modstand.")
+        add("Current", "warn", f"Reaches {gen.max_current:.1f} A at {result['cutout']['wind']:.1f} m/s. "
+                             "Stop the turbine there, or use a higher resistance.")
     else:
-        add("Strøm", "ok", f"Holder sig under {gen.max_current:.1f} A.")
+        add("Current", "ok", f"Stays below {gen.max_current:.1f} A.")
 
     plain = replace(design, tip_shape="straight")
     st = stations(plain)
     tip = float(thickness_ratio(plain, st["shape"][-1], st["chord"][-1]) * st["chord"][-1] * 1000.0)
-    add("Tykkelse ved spidsen", "ok" if tip >= MIN_TIP_MM else "warn",
-        f"{tip:.1f} mm" + (", før spidsen formes" if design.tip_shape != "straight" else "")
-        + f"; mindst {MIN_TIP_MM:.0f} mm er nemt at printe.")
+    add("Thickness at the tip", "ok" if tip >= MIN_TIP_MM else "warn",
+        f"{tip:.1f} mm" + (" before the tip is shaped" if design.tip_shape != "straight" else "")
+        + f"; at least {MIN_TIP_MM:.0f} mm is easy to print.")
 
     state, text = _printer(design)
     add("Printer", state, text)

@@ -97,13 +97,13 @@ def annual_energy(curve, mean_wind=DEFAULT_MEAN_WIND, stop_wind=STOP_WIND):
     wind bin for the chart."""
     mean_wind = float(mean_wind)
     if not np.isfinite(mean_wind) or not 0.5 <= mean_wind <= 20.0:
-        raise ValueError("gennemsnitsvinden skal være mellem 0,5 og 20 m/s")
+        raise ValueError("the average wind must be between 0.5 and 20 m/s")
     stop_wind = float(stop_wind)
     if not np.isfinite(stop_wind) or not 0.0 < stop_wind <= STOP_WIND:
-        raise ValueError(f"stopvinden skal være mellem 0 og {STOP_WIND:g} m/s")
+        raise ValueError(f"the stop wind must be between 0 and {STOP_WIND:g} m/s")
     for w, pw in curve:
         if not (np.isfinite(float(w)) and np.isfinite(float(pw))) or abs(float(pw)) > 1e6:
-            raise ValueError("effektkurven indeholder ugyldige tal")
+            raise ValueError("the power curve contains invalid numbers")
     # midpoints of a fine grid: the power steps up at the lowest working wind,
     # which the trapezoid rule would smear over a whole step
     edges = np.arange(0.0, stop_wind + STEP / 2, STEP)

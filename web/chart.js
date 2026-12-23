@@ -79,7 +79,7 @@ function drawChart(canvas, opts) {
     lines = 1;
     series.forEach((s, i) => {
       if (s.legend === false) return;
-      const w = 18 + ctx.measureText(s.label || `serie ${i + 1}`).width;
+      const w = 18 + ctx.measureText(s.label || `series ${i + 1}`).width;
       if (lx > padL && lx + w > cssW - padR) { lx = padL; lines += 1; }
       place[i] = [lx, lines - 1];
       lx += w + 16;
@@ -94,7 +94,7 @@ function drawChart(canvas, opts) {
     ctx.fillStyle = '#9db1bf';
     ctx.font = '13px "Avenir Next", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(opts.empty || 'Ingen data', cssW / 2, cssH / 2);
+    ctx.fillText(opts.empty || 'No data', cssW / 2, cssH / 2);
     return;
   }
 
@@ -244,7 +244,7 @@ function drawChart(canvas, opts) {
       }
       lx += 18;
       ctx.fillStyle = '#b4c5d0';
-      const label = s.label || `serie ${i + 1}`;
+      const label = s.label || `series ${i + 1}`;
       ctx.fillText(label, lx, ly - 2);
     });
   }

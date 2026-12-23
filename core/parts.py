@@ -39,19 +39,19 @@ def clean(build, design: Design):
     hub if they were made for it."""
     build = {} if build is None else build
     if not isinstance(build, dict):
-        raise ValueError("'build' skal være et objekt")
+        raise ValueError("'build' must be an object")
     out = dict(DEFAULTS, hub=has_club_hub(design))
     for key, default in DEFAULTS.items():
         if key not in build:
             continue
         if isinstance(default, bool):
             if not isinstance(build[key], bool):
-                raise ValueError(f"build.{key} skal være sand eller falsk")
+                raise ValueError(f"build.{key} must be true or false")
             out[key] = build[key]
         else:
             out[key] = finite(build[key], f"build.{key}")
             if out[key] < 0:
-                raise ValueError(f"build.{key} må ikke være negativ")
+                raise ValueError(f"build.{key} must not be negative")
     return out
 
 
@@ -73,7 +73,7 @@ def _outline_at(rings, z):
         if a[0][2] <= z <= b[0][2]:
             t = (z - a[0][2]) / (b[0][2] - a[0][2])
             return [(p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])) for p, q in zip(a, b)]
-    raise ValueError("Snittet ligger uden for bladet.")
+    raise ValueError("The cut is outside the blade.")
 
 
 def pins(rings, z, diameter, depth):
@@ -101,9 +101,9 @@ def pins(rings, z, diameter, depth):
             good.append(c)
     if not good:
         fits = math.floor(10.0 * max(0.0, 2.0 * (best - PIN_WALL) - PIN_PLAY)) / 10.0
-        raise ValueError(f"Stifterne er for tykke til bladet ved snittet: der er højst plads til "
-                         f"{fits:.1f} mm.".replace(".", ",", 1) + " Vælg tyndere stifter, eller del bladet "
-                         "tættere på roden.")
+        raise ValueError(f"The pins are too thick for the blade at the cut: there is room for at most "
+                         f"{fits:.1f} mm. Choose thinner pins, or cut the blade "
+                         "closer to the root.")
     return 2 if math.dist(good[0], good[-1]) >= 2.0 * (diameter + PIN_PLAY) else 1
 
 
@@ -117,33 +117,33 @@ def plan(design: Design, build):
     try:
         if b["hub"]:
             if not has_club_hub(design):
-                raise ValueError("Klubnavet kræver 60 mm fra midten til bladets rod.")
+                raise ValueError("The club hub needs 60 mm from the centre to the blade root.")
             if not HUB_BLADES[0] <= design.blades <= HUB_BLADES[1]:
-                raise ValueError("Klubnavet kan have 2 til 5 blade.")
+                raise ValueError("The club hub can have 2 to 5 blades.")
             if not 0.002 <= b["shaft"] <= 0.015:
-                raise ValueError("Akselhullet skal være mellem 2 og 15 mm.")
-            lines.append(f"Nav til {design.blades} blade i tre dele: bagpart, forpart og kuppel med gevind.")
+                raise ValueError("The shaft hole must be between 2 and 15 mm.")
+            lines.append(f"Hub for {design.blades} blades in three parts: back, front and a dome with a thread.")
         longest = length + below
         if b["split"]:
             at = b["cut_at"] * 1000.0 or length / 2.0
             depth, pin = b["pin_depth"] * 1000.0, b["pin"] * 1000.0
             if pin < 1.0 or depth < 2.0:
-                raise ValueError("Stifterne skal være mindst 1 mm tykke og gå mindst 2 mm ind i hver del.")
+                raise ValueError("The pins must be at least 1 mm thick and go at least 2 mm into each part.")
             if not depth + 2.0 < at < length - depth - 2.0:
-                raise ValueError(f"Snittet er for tæt på bladets ende: stifterne går {depth:.0f} mm ind i hver del.")
+                raise ValueError(f"The cut is too close to the end of the blade: the pins go {depth:.0f} mm into each part.")
             n = pins(blade_surface(design, n=40), design.hub_radius * 1000.0 + at, pin, depth)
             cut = at / length
             longest = max(at + below, length - at)
-            lines.append(f"{'Hvert blad' if copies > 1 else 'Bladet'} i to dele, delt {at:.0f} mm fra roden, "
-                         f"med {n} {'huller til stifter' if n > 1 else 'hul til en stift'}.")
+            lines.append(f"{'Each blade' if copies > 1 else 'The blade'} in two parts, cut {at:.0f} mm from the root, "
+                         f"with {n} {'holes for pins' if n > 1 else 'hole for a pin'}.")
             if n == 1:
-                lines.append("Der er kun plads til én stift, så den yderste del kan dreje, når du limer. "
-                             "Tyndere stifter giver plads til to.")
+                lines.append("There is only room for one pin, so the outer part can turn while you glue it. "
+                             "Thinner pins make room for two.")
         else:
-            lines.append(f"{'Hvert blad' if copies > 1 else 'Bladet'} i ét stykke.")
+            lines.append(f"{'Each blade' if copies > 1 else 'The blade'} in one piece.")
         if copies > 1:
-            lines.append(f"Alle {copies} blade samlet til en hel rotor.")
-        lines.append(f"Den længste del er {longest:.0f} mm.")
+            lines.append(f"All {copies} blades assembled into a whole rotor.")
+        lines.append(f"The longest part is {longest:.0f} mm.")
     except ValueError as e:
         problem = str(e)
     return {"build": b, "cut": cut, "lines": [] if problem else lines, "problem": problem,
@@ -157,5 +157,5 @@ def for_file(design: Design, build):
         raise ValueError(p["problem"])
     out = {"build": dict(p["build"], version=VERSION)}
     if p["build"]["hub"]:
-        out["hub"] = dict(HUB, name="Fysikklubbens nav", units="Millimeter", blades=design.blades)
+        out["hub"] = dict(HUB, name="Fysik Klubben's hub", units="Millimeter", blades=design.blades)
     return out

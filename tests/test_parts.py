@@ -35,17 +35,17 @@ class Choices(unittest.TestCase):
         self.assertEqual(p["cut"], 0.5)
         self.assertAlmostEqual(p["longest"], 200 + 25.63, places=1)       # half a blade and the foot
         text = " ".join(p["lines"])
-        for words in ("3 blade", "200 mm fra roden", "2 huller", "hel rotor", "226 mm"):
+        for words in ("3 blade", "200 mm from the root", "2 holes", "whole rotor", "226 mm"):
             self.assertIn(words, text)
 
     def test_what_cannot_be_built_is_said(self):
         for design, build, words in (
-                (Design(**CLUB), choices(pin=0.012), "højst plads til"),
-                (Design(**CLUB), choices(cut_at=0.39), "for tæt på"),
-                (Design(**CLUB), choices(pin=0.0), "mindst 1 mm"),
-                (Design(**CLUB), choices(shaft=0.02), "Akselhullet"),
+                (Design(**CLUB), choices(pin=0.012), "room for at most"),
+                (Design(**CLUB), choices(cut_at=0.39), "too close to"),
+                (Design(**CLUB), choices(pin=0.0), "at least 1 mm"),
+                (Design(**CLUB), choices(shaft=0.02), "shaft hole"),
                 (Design(hub_radius=0.05), choices(), "60 mm"),
-                (Design(blades=6, **CLUB), choices(), "2 til 5")):
+                (Design(blades=6, **CLUB), choices(), "2 to 5")):
             p = parts.plan(design, build)
             self.assertIn(words, p["problem"] or "", build)
             with self.assertRaises(ValueError):

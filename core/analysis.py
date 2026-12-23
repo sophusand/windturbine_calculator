@@ -151,7 +151,7 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
                       "static_torque": float(c["torque"][0])})
 
     # --- coupled to the generator
-    progress(0.88, "kobler generator...")
+    progress(0.88, "coupling the generator...")
     operating = []
     for v in WINDS:
         c = curves[v]
@@ -202,10 +202,10 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
     strength = []
     if loaded:
         o = loaded[-1]
-        strength.append(dict(structure(design, geom, o["wind"], o["rotor_rpm"]), case="med last"))
+        strength.append(dict(structure(design, geom, o["wind"], o["rotor_rpm"]), case="loaded"))
     free10 = next((o for o in operating if o["wind"] == 10.0 and "free_rpm" in o), None)
     if free10:
-        strength.append(dict(structure(design, geom, 10.0, free10["free_rpm"]), case="uden last"))
+        strength.append(dict(structure(design, geom, 10.0, free10["free_rpm"]), case="unloaded"))
 
     # --- chart data
     top = max((o["free_rpm"] for o in operating if o["wind"] <= 8.0 and "free_rpm" in o), default=1500.0)
@@ -220,7 +220,7 @@ def analyse(design: Design, gen: Generator, drive: Drivetrain, progress=None):
                           zip(line_rpm, load_torque(gen, drive, line_rpm, open_circuit=True))],
     }
 
-    progress(1.0, "færdig")
+    progress(1.0, "done")
     out = {"rotor": rotor, "operating": operating,
             "start": {"torque_needed": float(need), "wind": start, "wind_with_load": reach},
             "best_load": loads, "structure": strength, "chart": chart,

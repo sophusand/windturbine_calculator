@@ -82,8 +82,8 @@ class Api(unittest.TestCase):
         self.assertEqual(job["progress"], 1.0)
 
     def test_unknown(self):
-        self.assertIn("error", api("/api/findes-ikke"))
-        self.assertIn("error", api("/api/job/findes-ikke"))
+        self.assertIn("error", api("/api/no-such-thing"))
+        self.assertIn("error", api("/api/job/no-such-thing"))
 
 
 if __name__ == "__main__":

@@ -104,7 +104,7 @@ class Designs(unittest.TestCase):
         self.assertEqual(api("/api/designs/open", {"name": "bred vinge"})["measurements"],
                          [{"wind": 6.0, "power": 14.2}, {"wind": 4.5, "power": 5.0, "current": 0.61}])
         out = api("/api/designs/save", dict(sample("anden"), measurements=[{"wind": 6, "power": -1}]))
-        self.assertIn("Måling 1", out["error"])
+        self.assertIn("Measurement 1", out["error"])
 
     def test_does_not_overwrite_unless_asked(self):
         api("/api/designs/save", sample())
@@ -146,7 +146,7 @@ class Designs(unittest.TestCase):
         self.assertEqual(self.files(), [])
 
     def test_missing_and_broken_files(self):
-        self.assertIn("findes ikke", api("/api/designs/open", {"name": "intet"})["error"])
+        self.assertIn("does not exist", api("/api/designs/open", {"name": "intet"})["error"])
         os.makedirs(self.designs)
         with open(os.path.join(self.designs, "itu.json"), "w") as f:
             f.write("{ikke json")

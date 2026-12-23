@@ -67,21 +67,21 @@ def main():
     geom = blade_geometry(design)
     foils, names = as_python_bem_foils(design, geom, pol)
     wind = 6.0
-    print(f"{design.blades} blade, radius {design.tip_radius:.2f} m, design-TSR {design.design_tsr:g}, "
+    print(f"{design.blades} blades, radius {design.tip_radius:.2f} m, design TSR {design.design_tsr:g}, "
           f"{wind:g} m/s, {design.sections} sektioner\n")
-    print("  TSR    rpm |  Cp app   Cp Python-BEM   forskel | sektioner hvor de to er uenige om a (> 0.03)")
+    print("  TSR    rpm |  Cp app   Cp Python-BEM   difference | sections where the two disagree on a (> 0.03)")
     for tsr in (2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0):
         rpm = tsr * wind / design.tip_radius * 60.0 / (2.0 * np.pi)
         mine = bem.solve_rotor(pol, geom, wind, rpm, design.rho, detail=True)
         ref = reference_solver.run_point(design, geom["r"], geom["chord"], geom["twist"], names,
                                          geom["dr"], foils, wind, rpm)
         if ref is None:
-            print(f"  {tsr:3.1f} {rpm:6.0f} | {mine['cp']:7.4f}   (ingen loesning)")
+            print(f"  {tsr:3.1f} {rpm:6.0f} | {mine['cp']:7.4f}   (no solution)")
             continue
         a_app = np.array([sec["a"] for sec in mine["sections"]])
         apart = int(np.sum(np.abs(np.asarray(ref["a"], float) - a_app) > 0.03))
         diff = (float(ref["cp"]) - mine["cp"]) / mine["cp"] * 100.0
-        print(f"  {tsr:3.1f} {rpm:6.0f} | {mine['cp']:7.4f}   {float(ref['cp']):7.4f}        {diff:+6.1f} % | {apart} af {design.sections}")
+        print(f"  {tsr:3.1f} {rpm:6.0f} | {mine['cp']:7.4f}   {float(ref['cp']):7.4f}        {diff:+6.1f} % | {apart} of {design.sections}")
 
 
 if __name__ == "__main__":

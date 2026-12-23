@@ -108,7 +108,7 @@ main {
 #params .row input[type=text] { flex: 1; min-width: 0; margin-top: 0; }
 #params .row button { padding: 5px 10px; font-size: 12.5px; }
 
-/* "Hent fra dyno-måling" inside the generator constants */
+/* "Load from a dyno test" inside the generator constants */
 .dyno { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .dyno h3 { margin: 0 0 4px; font-size: 13px; }
 .dyno p.hint { margin: 0 0 10px; }
@@ -200,7 +200,7 @@ td .badge { white-space: nowrap; }
 .ref-table td.diff.good { color: var(--accent); }
 .ref-table td.diff.bad { color: var(--bad); }
 
-/* "Målt på den rigtige mølle": the measurement table in the generator card */
+/* "Measured on the real turbine": the measurement table in the generator card */
 .measure-table td { padding: 4px 8px; }
 .measure-table input {
   width: 6em; padding: 4px 6px; font: inherit; font-size: 13px; text-align: right;

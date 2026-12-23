@@ -43,7 +43,7 @@ from core import airfoil  # noqa: E402
 try:
     import neuralfoil as nf
 except ImportError:
-    sys.exit("NeuralFoil mangler -- se toppen af denne fil.")
+    sys.exit("NeuralFoil is missing -- see the top of this file.")
 
 SHAPES = {
     "naca44": [0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.20],

@@ -23,9 +23,9 @@ PITCH_AXIS = 0.25      # sections are stacked on their quarter-chord points
 # the chord shrinks: 0.5 rounds both edges alike, 0.8 lets the leading edge do
 # most of the curving, so the tip points backwards.
 TIPS = {
-    "straight": {"label": "Lige (skåret af)", "short": "lige"},
-    "rounded": {"label": "Afrundet", "short": "afrundet", "hold": 0.5},
-    "swept": {"label": "Bagudfejet", "short": "bagudfejet", "hold": 0.8},
+    "straight": {"label": "Straight (cut off)", "short": "straight"},
+    "rounded": {"label": "Rounded", "short": "rounded", "hold": 0.5},
+    "swept": {"label": "Swept back", "short": "swept", "hold": 0.8},
 }
 TIP_END = 0.30              # chord at the very end / chord without a shaped tip
 TIP_END_THICKNESS = 0.0012  # m, but never thinner than this: three 0.4 mm lines

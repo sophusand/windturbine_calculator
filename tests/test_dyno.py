@@ -132,7 +132,7 @@ class MadeUp(unittest.TestCase):
             r[5] = str(float(r[5]) + 3.0 * float(r[6]) * (1.0 + float(r[3]) / 1000.0))
         with open(os.path.join(d, "steps.csv"), "w", newline="") as f:
             csv.writer(f).writerows(rows)
-        with self.assertRaisesRegex(ValueError, "ikke kan findes"):
+        with self.assertRaisesRegex(ValueError, "cannot exist"):
             dyno.fit(["e_odd"], self.dir)
 
     def test_run_info_that_is_not_an_object(self):
@@ -166,7 +166,7 @@ class MadeUp(unittest.TestCase):
         self.assertIn("error", api("/api/dyno/runs", {"folder": os.path.join(self.dir, "ingen")}))
 
 
-@unittest.skipUnless(HAVE_DYNO, "dyno-mappen findes ikke på denne maskine")
+@unittest.skipUnless(HAVE_DYNO, "the dyno folder is not on this computer")
 class RealRuns(unittest.TestCase):
     def test_reproduces_defaults(self):
         out = dyno.fit(REAL)

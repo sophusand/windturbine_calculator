@@ -5,8 +5,8 @@
 
    The model comes from /api/geometry in the frame YBlade v3 uses in Fusion:
    the blade runs along z from the rotor centre and the rotor axis is y.
-   "Ét blad" lies along the screen with the leading edge up, so it fills the
-   wide view and the twist shows; "Hele rotoren" has z up and the rotor axis
+   "One blade" lies along the screen with the leading edge up, so it fills the
+   wide view and the twist shows; "Whole rotor" has z up and the rotor axis
    into the screen, so it starts out seen the way the wind sees it. */
 
 const BLADE_RGB = [58, 136, 96];

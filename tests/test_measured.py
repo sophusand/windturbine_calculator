@@ -59,7 +59,7 @@ class Clean(unittest.TestCase):
                 measured.clean(bad)
 
     def test_message_names_the_row(self):
-        with self.assertRaisesRegex(ValueError, "Måling 2"):
+        with self.assertRaisesRegex(ValueError, "Measurement 2"):
             measured.clean([{"wind": 6, "power": 9}, {"wind": 6, "power": -9}])
 
 

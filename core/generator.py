@@ -9,7 +9,7 @@ of the three-phase rectifier:
     V = ke*n - v_drop - (r0 + r1*n) * I        n in thousands of rpm
 
 It reproduces the measured voltages to within 0.1 V. core/dyno.py does the
-fit, and the page can redo it from newer runs ("Hent fra dyno-måling"). Above 1 A it is an
+fit, and the page can redo it from newer runs ("Load from a dyno test"). Above 1 A it is an
 extrapolation; the one older sweep at 2 A suggests the real voltage is a little
 higher than the model says.
 

@@ -1,84 +1,84 @@
 <!DOCTYPE html>
-<html lang="da">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Vindmølle Designer</title>
+<title>Wind Turbine Designer</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header>
   <div class="brand">
-    <h1>Vindmølle Designer</h1>
-    <span class="sub">Design og analysér en lille vindmøllevinge</span>
+    <h1>Wind Turbine Designer</h1>
+    <span class="sub">Design and analyse a small wind turbine blade</span>
   </div>
   <div class="actions">
-    <button id="btn-compute" class="primary">Beregn ydelse</button>
-    <button id="btn-export" title="Gemmer en .json-fil, som YBlade v3 importerer i Fusion 360">Eksportér til Fusion</button>
-    <button id="btn-ai" class="ai">AI-assistent</button>
+    <button id="btn-compute" class="primary">Calculate performance</button>
+    <button id="btn-export" title="Saves a .json file that YBlade imports in Fusion 360">Export to Fusion</button>
+    <button id="btn-ai" class="ai">AI assistant</button>
   </div>
-  <nav id="steps" aria-label="Arbejdsgang">
-    <button data-step="rotor"><b>1</b><span>Mål<small></small></span></button>
-    <button data-step="blade"><b>2</b><span>Find bladet<small></small></span></button>
-    <button data-step="tip"><b>3</b><span>Vingespids<small></small></span></button>
-    <button data-step="check"><b>4</b><span>Beregn og tjek<small></small></span></button>
-    <button data-step="export"><b>5</b><span>Eksportér<small></small></span></button>
+  <nav id="steps" aria-label="Steps">
+    <button data-step="rotor"><b>1</b><span>Size<small></small></span></button>
+    <button data-step="blade"><b>2</b><span>Find the blade<small></small></span></button>
+    <button data-step="tip"><b>3</b><span>Blade tip<small></small></span></button>
+    <button data-step="check"><b>4</b><span>Calculate and check<small></small></span></button>
+    <button data-step="export"><b>5</b><span>Export<small></small></span></button>
   </nav>
 </header>
 
 <div id="progress-bar" hidden>
   <div class="track"><div class="fill" id="progress-fill"></div></div>
-  <span id="progress-text">Beregner...</span>
+  <span id="progress-text">Calculating...</span>
 </div>
 
 <main>
   <aside id="params">
     <section id="design-file">
       <h2>Design</h2>
-      <label>Navn
+      <label>Name
         <div class="row"><input type="text" id="design-name" maxlength="80" spellcheck="false"
-          placeholder="fx bred vinge tsr 4">
-        <button id="btn-design-save" title="Gemmer alle indstillinger i mappen designs/">Gem</button></div>
+          placeholder="e.g. wide blade tsr 4">
+        <button id="btn-design-save" title="Saves all settings in the folder designs/">Save</button></div>
       </label>
-      <label>Åbn
+      <label>Open
         <div class="row"><select id="design-list"></select>
-        <button id="btn-design-open" disabled>Åbn</button></div>
+        <button id="btn-design-open" disabled>Open</button></div>
       </label>
       <p class="hint" id="design-status"></p>
       <button id="btn-design-reset" class="ghost"
-        title="Sætter alle skydere og felter tilbage til appens standard">Nulstil</button>
+        title="Sets all sliders and fields back to the app's defaults">Reset</button>
 
       <div class="reference">
         <h3>Reference</h3>
-        <p class="hint">Gem et resultat at sammenligne med: når du ændrer designet og
-          regner igen, vises referencens kurver stiplet i graferne.</p>
+        <p class="hint">Keep a result to compare with: when you change the design and
+          recalculate, the reference's curves are shown dashed in the charts.</p>
         <button id="btn-ref-set" class="ghost" disabled
-          title="Husker det viste design og dets resultater som reference">Sæt som reference</button>
-        <label>Eller brug et gemt design
+          title="Remembers the design shown and its results as the reference">Set as reference</button>
+        <label>Or use a saved design
           <div class="row"><select id="ref-list"></select>
-          <button id="btn-ref-open" disabled title="Regner det gemte design og bruger det som reference">Brug</button></div>
+          <button id="btn-ref-open" disabled title="Calculates the saved design and uses it as the reference">Use</button></div>
         </label>
         <p class="hint" id="ref-status"></p>
-        <button id="btn-ref-clear" class="ghost" hidden>Fjern reference</button>
+        <button id="btn-ref-clear" class="ghost" hidden>Remove reference</button>
       </div>
     </section>
 
     <section id="sec-rotor">
       <h2>Rotor</h2>
-      <label>Bladlængde <span class="hint">nav til spids</span>
+      <label>Blade length <span class="hint">hub to tip</span>
         <div class="row"><input type="range" id="blade_length" min="0.15" max="1.0" step="0.01">
         <output id="blade_length_v"></output><span class="unit">m</span></div>
       </label>
-      <label>Nav-radius
+      <label>Hub radius
         <div class="row"><input type="range" id="hub_radius" min="0.02" max="0.15" step="0.005">
         <output id="hub_radius_v"></output><span class="unit">m</span></div>
       </label>
-      <label>Antal blade
+      <label>Number of blades
         <div class="row"><input type="range" id="blades" min="2" max="5" step="1">
         <output id="blades_v"></output></div>
       </label>
-      <label>Design-TSR <span class="hint">spidshastighedsforhold</span>
+      <label>Design-TSR <span class="hint">tip speed ratio</span>
         <div class="row"><input type="range" id="design_tsr" min="2" max="8" step="0.1">
         <output id="design_tsr_v"></output></div>
       </label>
@@ -86,31 +86,31 @@
     </section>
 
     <section id="sec-blade">
-      <h2>Profil</h2>
-      <label>Profilfamilie
+      <h2>Airfoil</h2>
+      <label>Airfoil family
         <select id="family"></select>
       </label>
-      <button id="btn-auto" class="primary wide">Find det bedste blad</button>
-      <p class="hint auto-hint">Vælger design-vinkel, tykkelse og største korde til den TSR og
-        bladlængde, du har sat — og gear og modstand til hvert blad. Tager ca. et minut.</p>
+      <button id="btn-auto" class="primary wide">Find the best blade</button>
+      <p class="hint auto-hint">Chooses the design angle, thickness and largest chord for the TSR and
+        blade length you have set, with a gear and resistance for each blade. Takes about a minute.</p>
       <details id="profile-advanced">
-        <summary>Juster selv</summary>
+        <summary>Adjust it yourself</summary>
         <div id="thickness-controls">
-          <label>Tykkelse ved roden
+          <label>Thickness at the root
             <div class="row"><input type="range" id="shape_root" min="0.12" max="0.20" step="0.005">
             <output id="shape_root_v"></output><span class="unit">%</span></div>
           </label>
-          <label>Tykkelse ved spidsen
+          <label>Thickness at the tip
             <div class="row"><input type="range" id="shape_tip" min="0.09" max="0.16" step="0.005">
             <output id="shape_tip_v"></output><span class="unit">%</span></div>
           </label>
         </div>
-        <label>Design-vinkel <span class="hint">indfaldsvinkel i designpunktet</span>
+        <label>Design angle <span class="hint">angle of attack at the design point</span>
           <div class="row"><input type="range" id="design_alpha" min="3" max="10" step="0.5">
           <output id="design_alpha_v"></output><span class="unit">°</span></div>
         </label>
-        <button id="btn-alpha-best" class="ghost" title="Sætter vinklen, hvor profilet ved 75 % radius har det bedste glidetal, som QBlades Schmitz-optimering gør. Det giver en smallere vinge, der starter lidt senere; sammenlign med en reference.">Brug bedste glidetal (som QBlade)</button>
-        <label>Største korde <span class="hint">ved roden</span>
+        <button id="btn-alpha-best" class="ghost" title="Sets the angle where the airfoil at 75 % radius has its best glide ratio, as QBlade's Schmitz optimisation does. It gives a narrower blade that starts a little later; compare it with a reference.">Use the best glide ratio (like QBlade)</button>
+        <label>Largest chord <span class="hint">at the root</span>
           <div class="row"><input type="range" id="chord_max" min="0.04" max="0.15" step="0.005">
           <output id="chord_max_v"></output><span class="unit">mm</span></div>
         </label>
@@ -119,16 +119,16 @@
     </section>
 
     <section id="sec-tip">
-      <h2>Vingespids</h2>
-      <label>Form
+      <h2>Blade tip</h2>
+      <label>Shape
         <select id="tip_shape"></select>
       </label>
       <div id="tip-controls">
-        <label>Længde <span class="hint">den yderste del, der formes</span>
+        <label>Length <span class="hint">the outer part that is shaped</span>
           <div class="row"><input type="range" id="tip_length" min="0.01" max="0.10" step="0.005">
           <output id="tip_length_v"></output><span class="unit">mm</span></div>
         </label>
-        <label id="tip-sweep-row">Fejning <span class="hint">hvor langt spidsen peger bagud</span>
+        <label id="tip-sweep-row">Sweep <span class="hint">how far back the tip points</span>
           <div class="row"><input type="range" id="tip_sweep" min="0" max="0.05" step="0.001">
           <output id="tip_sweep_v"></output><span class="unit">mm</span></div>
         </label>
@@ -137,82 +137,82 @@
     </section>
 
     <section>
-      <h2>Generator og drivlinje</h2>
-      <label>Gearforhold <span class="hint">generator : rotor</span>
+      <h2>Generator and drivetrain</h2>
+      <label>Gear ratio <span class="hint">generator : rotor</span>
         <div class="row"><input type="range" id="gear_ratio" min="1" max="6" step="0.05">
         <output id="gear_ratio_v"></output></div>
       </label>
-      <label>Belastning
+      <label>Load
         <div class="row"><input type="range" id="load_ohm" min="2" max="68" step="0.1">
         <output id="load_ohm_v"></output><span class="unit">Ω</span></div>
       </label>
-      <button id="btn-tuning" class="ghost">Find bedste gear og modstand</button>
+      <button id="btn-tuning" class="ghost">Find the best gear and resistance</button>
       <label class="check"><input type="checkbox" id="within_tested">
-        Kun inden for de målte omdrejninger <span class="hint">generatoren ved 8 m/s</span></label>
+        Only within the measured speeds <span class="hint">the generator at 8 m/s</span></label>
       <details>
-        <summary>Generatorkonstanter</summary>
-        <label>Tomgangsspænding <span class="hint">V pr. 1000 o/min</span>
+        <summary>Generator constants</summary>
+        <label>Open-circuit voltage <span class="hint">V per 1000 rpm</span>
           <input type="number" id="ke" step="0.01"></label>
-        <label>Spændingsfald i ensretter <span class="hint">V</span>
+        <label>Voltage drop in the rectifier <span class="hint">V</span>
           <input type="number" id="v_drop" step="0.01"></label>
-        <label>Indre modstand <span class="hint">Ω</span>
+        <label>Internal resistance <span class="hint">Ω</span>
           <input type="number" id="r0" step="0.01"></label>
-        <label>Modstand pr. 1000 o/min <span class="hint">Ω</span>
+        <label>Resistance per 1000 rpm <span class="hint">Ω</span>
           <input type="number" id="r1" step="0.01"></label>
-        <label>Friktion ved start <span class="hint">Nm</span>
+        <label>Friction at start <span class="hint">Nm</span>
           <input type="number" id="friction0" step="0.001"></label>
-        <label>Friktion pr. 1000 o/min <span class="hint">Nm</span>
+        <label>Friction per 1000 rpm <span class="hint">Nm</span>
           <input type="number" id="friction1" step="0.001"></label>
-        <label>Største strøm <span class="hint">A</span>
+        <label>Largest current <span class="hint">A</span>
           <input type="number" id="max_current" step="0.1"></label>
-        <label>Målt op til <span class="hint">o/min på generatoren</span>
+        <label>Measured up to <span class="hint">rpm at the generator</span>
           <input type="number" id="tested_rpm" step="10"></label>
-        <label>Gearets virkningsgrad <span class="hint">0–1</span>
+        <label>Gear efficiency <span class="hint">0–1</span>
           <input type="number" id="gear_efficiency" step="0.01" min="0.5" max="1"></label>
-        <p class="warn" id="gen-source">Målt på dynamometeret 7. okt. 2026 ved 0–1 A. Friktionen er
-          kun kendt groft — den afgør, hvor svag vind møllen kan starte i.</p>
+        <p class="warn" id="gen-source">Measured on the dynamometer on 7 Oct 2026 at 0–1 A. The friction is
+          only roughly known, and it decides how light a wind the turbine can start in.</p>
 
         <div class="dyno">
-          <h3>Hent fra dyno-måling</h3>
-          <p class="hint">Vælg en eller flere kørsler, og tryk <strong>Tilpas</strong>. Konstanterne
-            bliver regnet ud fra målingerne, og du kan se dem, før du bruger dem.</p>
-          <label>Mappe med kørsler
+          <h3>Load from a dyno test</h3>
+          <p class="hint">Choose one or more runs and press <strong>Fit</strong>. The constants
+            are worked out from the measurements, and you can see them before you use them.</p>
+          <label>Folder with runs
             <div class="row"><input type="text" id="dyno-folder" spellcheck="false">
-            <button id="btn-dyno-list" title="Læs mappen igen">Opdater</button></div></label>
+            <button id="btn-dyno-list" title="Read the folder again">Refresh</button></div></label>
           <div id="dyno-runs" class="dyno-runs"></div>
-          <button id="btn-dyno-fit" class="ghost" disabled>Tilpas</button>
+          <button id="btn-dyno-fit" class="ghost" disabled>Fit</button>
           <div id="dyno-out"></div>
         </div>
       </details>
     </section>
 
     <section>
-      <h2>Beregning</h2>
-      <label>Sektioner <span class="hint">langs bladet</span>
+      <h2>Calculation</h2>
+      <label>Sections <span class="hint">along the blade</span>
         <div class="row"><input type="range" id="sections" min="8" max="60" step="2">
         <output id="sections_v"></output></div>
       </label>
-      <label>Overflade og luft
+      <label>Surface and air
         <select id="flow"></select>
       </label>
-      <label>Gennemsnitsvind <span class="hint">på stedet, til energi pr. år</span>
+      <label>Average wind <span class="hint">at the site, for energy per year</span>
         <div class="row"><input type="range" id="mean_wind" min="2" max="8" step="0.1">
         <output id="mean_wind_v"></output><span class="unit">m/s</span></div>
       </label>
-      <button id="btn-convergence" class="ghost">Tjek om resultatet er konvergeret</button>
+      <button id="btn-convergence" class="ghost">Check whether the result has converged</button>
     </section>
   </aside>
 
   <div id="results">
 
     <article class="card">
-      <h2>Bladets form</h2>
-      <p class="note">Opdateres med det samme, når du flytter en skyder.</p>
+      <h2>Shape of the blade</h2>
+      <p class="note">Updates at once when you move a slider.</p>
       <div class="view3d">
         <div class="view3d-bar">
-          <span class="hint">Træk for at dreje · rul for at zoome · dobbeltklik for at stille tilbage</span>
+          <span class="hint">Drag to turn · scroll to zoom · double-click to reset</span>
           <div class="seg">
-            <button id="v3d-blade" class="on">Ét blad</button><button id="v3d-tip">Spidsen</button><button id="v3d-rotor">Hele rotoren</button>
+            <button id="v3d-blade" class="on">One blade</button><button id="v3d-tip">Tip</button><button id="v3d-rotor">Whole rotor</button>
           </div>
         </div>
         <canvas id="blade3d" height="380"></canvas>
@@ -225,20 +225,20 @@
     </article>
 
     <article class="card" id="card-checks" hidden>
-      <h2>Klar til print?</h2>
+      <h2>Ready to print?</h2>
       <p class="note" id="checks-note"></p>
       <ul id="checks-out"></ul>
     </article>
 
     <article class="card" id="card-reference" hidden>
-      <h2>Sammenlignet med reference</h2>
+      <h2>Compared with the reference</h2>
       <p class="note" id="ref-note"></p>
       <div id="ref-out"></div>
     </article>
 
     <article class="card" id="card-performance">
-      <h2>Rotoren alene</h2>
-      <p class="note">Hvad bladene kan trække ud af vinden, hvis rotoren får lov at køre med sit bedste omdrejningstal. Tryk <strong>Beregn ydelse</strong> for at opdatere.</p>
+      <h2>The rotor alone</h2>
+      <p class="note">What the blades can take out of the wind if the rotor may run at its best speed. Press <strong>Calculate performance</strong> to update.</p>
       <div class="charts-2">
         <canvas id="chart-cp" height="220"></canvas>
         <canvas id="chart-power" height="220"></canvas>
@@ -247,64 +247,64 @@
     </article>
 
     <article class="card" id="card-generator">
-      <h2>Med generator og belastning</h2>
-      <p class="note">Hvor møllen faktisk lander: der hvor rotorens moment er lig med det, gear, generator og belastning kræver.</p>
+      <h2>With generator and load</h2>
+      <p class="note">Where the turbine actually ends up: where the rotor's torque equals what the gear, generator and load demand.</p>
       <div id="gen-summary"></div>
       <canvas id="chart-torque" height="260"></canvas>
       <div id="gen-table"></div>
       <div id="energy-out" hidden>
-        <h3>Energi over et år</h3>
+        <h3>Energy over a year</h3>
         <p class="note" id="energy-note"></p>
         <canvas id="chart-energy" height="200"></canvas>
         <div id="energy-warn"></div>
       </div>
       <div id="measure">
-        <h3>Målt på den rigtige mølle</h3>
-        <p class="note">Sæt møllen foran en stor ventilator, eller spænd den godt fast på en bil, som
-          en voksen kører med jævn fart på en dag uden vind (18 km/t er 5 m/s). Mål vinden med en
-          vindmåler lige foran rotoren. Brug samme gear og modstand som i appen, vent til
-          omdrejningerne ligger fast, og mål spændingen over modstanden og strømmen gennem den.
-          Effekten er spænding gange strøm.</p>
+        <h3>Measured on the real turbine</h3>
+        <p class="note">Put the turbine in front of a large fan, or fasten it well to a car that
+          an adult drives at a steady speed on a day without wind (18 km/h is 5 m/s). Measure the wind with an
+          anemometer right in front of the rotor. Use the same gear and resistance as in the app, wait until
+          the speed is steady, and measure the voltage across the resistor and the current through it.
+          The power is voltage times current.</p>
         <div class="table-scroll"><table class="measure-table"><thead><tr>
-          <th>Vind <span class="u">(m/s)</span></th><th>Effekt <span class="u">(W)</span></th>
-          <th>Strøm <span class="u">(A)</span></th>
-          <th>Beregnet <span class="u">(W)</span></th><th>Målt / beregnet</th>
-          <th>Beregnet strøm <span class="u">(A)</span></th><th></th>
+          <th>Wind <span class="u">(m/s)</span></th><th>Power <span class="u">(W)</span></th>
+          <th>Current <span class="u">(A)</span></th>
+          <th>Calculated <span class="u">(W)</span></th><th>Measured / calculated</th>
+          <th>Calculated current <span class="u">(A)</span></th><th></th>
         </tr></thead><tbody id="measure-rows"></tbody></table></div>
-        <button id="btn-measure-add" class="add">+ Tilføj måling</button>
+        <button id="btn-measure-add" class="add">+ Add measurement</button>
         <div id="measure-summary"></div>
         <canvas id="chart-measure" height="240" hidden></canvas>
       </div>
     </article>
 
     <article class="card" id="card-auto" hidden>
-      <h2>Det bedste blad</h2>
+      <h2>The best blade</h2>
       <p class="note" id="auto-note"></p>
       <div id="auto-out"></div>
     </article>
 
     <article class="card" id="card-tuning" hidden>
-      <h2>Bedste gear og modstand</h2>
+      <h2>Best gear and resistance</h2>
       <p class="note" id="tuning-note"></p>
       <div id="tuning-out"></div>
     </article>
 
     <article class="card" id="card-structure">
-      <h2>Styrke og sikkerhed</h2>
+      <h2>Strength and safety</h2>
       <div id="structure-out"></div>
     </article>
 
     <article class="card" id="card-convergence" hidden>
-      <h2>Konvergens</h2>
-      <p class="note">Resultatet er først troværdigt, når det holder op med at ændre sig ved flere sektioner.</p>
+      <h2>Convergence</h2>
+      <p class="note">The result can only be trusted once it stops changing with more sections.</p>
       <div id="convergence-out"></div>
     </article>
 
     <article class="card" id="card-ai" hidden>
-      <h2>AI-assistent</h2>
+      <h2>AI assistant</h2>
       <div class="ai-input">
-        <input type="text" id="ai-question" placeholder="Spørg om designet — fx &quot;hvordan får jeg den til at starte i svagere vind?&quot;">
-        <button id="btn-ai-send">Spørg</button>
+        <input type="text" id="ai-question" placeholder="Ask about the design, e.g. &quot;how do I get it to start in lighter wind?&quot;">
+        <button id="btn-ai-send">Ask</button>
       </div>
       <div id="ai-answer"></div>
     </article>

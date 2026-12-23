@@ -130,7 +130,7 @@ class Api(unittest.TestCase):
 
     def test_bad_input(self):
         self.assertIn("error", self.api({"power_curve": [[3.0, 1.0]], "mean_wind": 0}))
-        self.assertIn("error", self.api({"power_curve": [[3.0, 1.0]], "mean_wind": "blæsende"}))
+        self.assertIn("error", self.api({"power_curve": [[3.0, 1.0]], "mean_wind": "windy"}))
         self.assertIn("error", self.api({"power_curve": [3.0], "mean_wind": 4.5}))
 
     def test_options_carry_default(self):

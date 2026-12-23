@@ -35,16 +35,16 @@ def check_name(name):
     letters, digits and a few harmless characters are allowed."""
     name = unicodedata.normalize("NFC", str(name or "")).strip()
     if not name:
-        raise ValueError("Skriv et navn til designet.")
+        raise ValueError("Enter a name for the design.")
     if len(name) > MAX_NAME:
-        raise ValueError(f"Navnet er for langt (højst {MAX_NAME} tegn).")
+        raise ValueError(f"The name is too long (at most {MAX_NAME} characters).")
     bad = sorted({c for c in name if not (c.isalnum() or c in NAME_CHARS)})
     if bad:
         shown = " ".join(repr(c)[1:-1] for c in bad)
-        raise ValueError(f"Navnet må ikke indeholde {shown}. Brug bogstaver, tal, "
-                         "mellemrum og - _ . , ( ) +")
+        raise ValueError(f"The name must not contain {shown}. Use letters, digits, "
+                         "spaces and - _ . , ( ) +")
     if name.startswith(".") or name.endswith("."):
-        raise ValueError("Navnet må ikke starte eller slutte med et punktum.")
+        raise ValueError("The name must not start or end with a full stop.")
     return name
 
 
@@ -54,10 +54,10 @@ def _path(folder, name):
     name = unicodedata.normalize("NFC", str(name or "")).strip()
     if (not name or name.startswith(".") or "/" in name or "\\" in name
             or "\0" in name or os.sep in name):
-        raise ValueError(f"Ugyldigt navn: {name!r}")
+        raise ValueError(f"Invalid name: {name!r}")
     path = os.path.join(folder, name + ".json")
     if os.path.dirname(os.path.realpath(path)) != os.path.realpath(folder):
-        raise ValueError(f"Ugyldigt navn: {name!r}")
+        raise ValueError(f"Invalid name: {name!r}")
     return path
 
 
@@ -67,7 +67,7 @@ def _clean(cls, d, what):
     if d is None:
         d = {}
     if not isinstance(d, dict):
-        raise ValueError(f"'{what}' skal være et objekt")
+        raise ValueError(f"'{what}' must be an object")
     out = {}
     for f in fields(cls):
         if f.name not in d:
@@ -82,11 +82,11 @@ def _clean(cls, d, what):
 def normalise(data):
     """Everything a design file holds, checked and completed."""
     if not isinstance(data, dict):
-        raise ValueError("Designet skal være et JSON-objekt")
+        raise ValueError("The design must be a JSON object")
     mean_wind = data.get("mean_wind")
     mean_wind = energy.DEFAULT_MEAN_WIND if mean_wind is None else finite(mean_wind, "mean_wind")
     if mean_wind <= 0.0:
-        raise ValueError("Gennemsnitsvinden skal være over 0 m/s")
+        raise ValueError("The average wind must be above 0 m/s")
     measurements = measured.clean(data.get("measurements"))
     design = _clean(Design, data.get("design"), "design")
     out = {
@@ -113,7 +113,7 @@ def save(data, overwrite=False, folder=None):
     if os.path.exists(path) and not overwrite:
         return {"exists": True, "name": name}
     saved = datetime.now().isoformat(timespec="seconds")
-    record = {"app": "Vindmølle Designer", "kind": "design", "version": VERSION,
+    record = {"app": "Wind Turbine Designer", "kind": "design", "version": VERSION,
               "name": name, "saved": saved}
     record.update(body)
     os.makedirs(folder, exist_ok=True)
@@ -130,9 +130,9 @@ def _read(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
-        raise ValueError(f"Filen findes ikke: {os.path.basename(path)}")
+        raise ValueError(f"The file does not exist: {os.path.basename(path)}")
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise ValueError(f"Filen kan ikke læses som JSON: {os.path.basename(path)}")
+        raise ValueError(f"The file cannot be read as JSON: {os.path.basename(path)}")
 
 
 def _mtime(path):
@@ -178,7 +178,7 @@ def load(name, source="design", folder=None, export_folder=None):
     if source == "design":
         data = _read(_path(folder or DESIGN_DIR, name))
         if not isinstance(data, dict) or not isinstance(data.get("design"), dict):
-            raise ValueError(f"'{name}' er ikke et gemt design")
+            raise ValueError(f"'{name}' is not a saved design")
         out = normalise(data)
         out.update(source="design", name=unicodedata.normalize("NFC", str(name)).strip(),
                    saved=data.get("saved"))
@@ -187,9 +187,9 @@ def load(name, source="design", folder=None, export_folder=None):
         data = _read(_path(export_folder or export.EXPORT_DIR, name))
         meta = data.get("meta") if isinstance(data, dict) else None
         if not isinstance(meta, dict) or not isinstance(meta.get("design"), dict):
-            raise ValueError(f"'{name}' har ingen designdata (meta.design) — den er ikke "
-                             "eksporteret fra Vindmølle Designer")
+            raise ValueError(f"'{name}' has no design data (meta.design); it was not "
+                             "exported from Wind Turbine Designer")
         design = _clean(Design, meta["design"], "design")
         return {"source": "export", "name": unicodedata.normalize("NFC", str(name)).strip(),
                 "design": design, "build": parts.clean(data.get("build"), Design.from_dict(design))}
-    raise ValueError(f"Ukendt kilde: {source!r}")
+    raise ValueError(f"Unknown source: {source!r}")

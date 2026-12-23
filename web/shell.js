@@ -29,7 +29,7 @@ function setTab(name) {
   showParts();
 }
 
-/* Everything marked with data-for belongs to one step; in "Tjek" the results
+/* Everything marked with data-for belongs to one step; in "Check" the results
    are also split over tabs. The cards' own hidden attribute is app.js' business
    (a search that has not been run), so this uses a class. */
 function showParts() {
@@ -66,9 +66,9 @@ function revealCard(id) {
    the analysed winds, as the energy over a year counts it. */
 function stateAt(result, v) {
   const start = result.start.wind, cut = result.cutout;
-  if (start === null || v < start - 1e-9) return { power: 0, rpm: 0, note: 'for lidt vind til at starte' };
+  if (start === null || v < start - 1e-9) return { power: 0, rpm: 0, note: 'too little wind to start' };
   if (v > cut.wind + 1e-9) {
-    return { power: 0, rpm: 0, note: cut.reason === 'current' ? 'stoppet: for høj strøm' : 'stoppet: for hård vind' };
+    return { power: 0, rpm: 0, note: cut.reason === 'current' ? 'stopped: too much current' : 'stopped: too much wind' };
   }
   const row = o => ({ v: o.wind, power: o.delivered_power,
     rpm: !o.ok || !o.starts ? 0 : o.trapped ? o.reached_rpm : o.rotor_rpm, trapped: o.trapped });
@@ -77,7 +77,7 @@ function stateAt(result, v) {
   if (i < 0) i = rows.length - 1;
   const b = rows[i], a = rows[Math.max(i - 1, 0)], f = b.v > a.v ? (v - a.v) / (b.v - a.v) : 1;
   return { power: a.power + f * (b.power - a.power), rpm: a.rpm + f * (b.rpm - a.rpm),
-           note: (f > 0.5 ? b : a).trapped ? 'holdes nede af belastningen' : '' };
+           note: (f > 0.5 ? b : a).trapped ? 'held down by the load' : '' };
 }
 
 /* The forces and the vortices in the 3D view, at the wind and speed shown now. */
@@ -91,12 +91,12 @@ function updateLoads(v, rpm) {
   clearTimeout(loadsTimer);
   loadsTimer = setTimeout(async () => {
     let out;
-    try { out = await api('/api/loads', ask); } catch (e) { out = { error: 'ingen forbindelse til appen' }; }
+    try { out = await api('/api/loads', ask); } catch (e) { out = { error: 'no connection to the app' }; }
     if (key !== loadsKey) return;                  // the slider has moved on
     loadsError = !out.error ? ''
-      : /ukendt endpoint|ingen forbindelse/.test(out.error)
-        ? 'Appen skal genstartes: luk terminalvinduet, dobbeltklik på start.command, og genindlæs siden.'
-        : `Kræfterne kunne ikke beregnes: ${out.error}`;
+      : /unknown endpoint|ukendt endpoint|no connection/.test(out.error)
+        ? 'The app must be restarted: close the terminal window, double-click start.command, and reload this page.'
+        : `The forces could not be calculated: ${out.error}`;
     if (out.error) { out = null; loadsKey = ''; }
     loads = out;
     bladeView.setLoads(out);
@@ -119,8 +119,8 @@ function showLegend() {
   }
   if (wake) {
     $('legend-wake').textContent = loads.rpm > 0
-      ? 'Hvirvlerne fra vingespidserne føres bagud med vinden. Jo hurtigere rotoren drejer, jo tættere ligger de.'
-      : 'Ingen spidshvirvler: rotoren står stille ved den her vind.';
+      ? 'The vortices from the blade tips are carried back with the wind. The faster the rotor turns, the closer together they are.'
+      : 'No tip vortices: the rotor stands still in this wind.';
   }
 }
 
@@ -132,12 +132,12 @@ function updateStrip() {
   const s = stateAt(r, v);
   $('n-power').textContent = s.power.toFixed(1);
   $('n-rpm').textContent = s.rpm.toFixed(0);
-  $('n-note').textContent = s.note || 'elektrisk effekt';
+  $('n-note').textContent = s.note || 'electrical power';
   $('n-note').classList.toggle('alert', !!s.note);
   $('n-start').textContent = fix(r.start.wind, 1);
   const e = lastEnergy;
   $('n-kwh').textContent = e ? fix(e.kwh_year, e.kwh_year < 10 ? 1 : 0) : '—';
-  $('n-mean').textContent = `ved ${(+$('mean_wind').value).toFixed(1)} m/s i gennemsnit`;
+  $('n-mean').textContent = `at ${(+$('mean_wind').value).toFixed(1)} m/s on average`;
   bladeView.setWind(v, s.rpm);
   updateLoads(v, s.rpm);
 }
@@ -180,7 +180,7 @@ function initShell() {
     showLegend();
     updateStrip();
   }));
-  const play = () => { $('btn-play').textContent = bladeView.playing ? 'Stop rotoren' : 'Drej rotoren'; };
+  const play = () => { $('btn-play').textContent = bladeView.playing ? 'Stop the rotor' : 'Turn the rotor'; };
   $('btn-play').addEventListener('click', () => { bladeView.setPlaying(!bladeView.playing); play(); });
   play();
   $('wind').addEventListener('input', updateStrip);

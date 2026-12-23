@@ -29,7 +29,7 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 FAMILIES = {
     "naca44": {
-        "label": "NACA 44xx (anbefalet til små blade)",
+        "label": "NACA 44xx (recommended for small blades)",
         "shape_is_thickness": True,
         "shape_root": 0.18, "shape_tip": 0.10,
         "shape_min": 0.09, "shape_max": 0.20,
@@ -41,13 +41,13 @@ FAMILIES = {
         "shape_min": 0.0, "shape_max": 1.0,
     },
     "sg6043": {
-        "label": "SG6043 (til små vindmøller, stærkt krummet)",
+        "label": "SG6043 (for small wind turbines, strongly cambered)",
         "shape_is_thickness": True,
         "shape_root": 0.16, "shape_tip": 0.10,
         "shape_min": 0.08, "shape_max": 0.20,
     },
     "e387": {
-        "label": "Eppler E387 (lavt Reynolds-tal)",
+        "label": "Eppler E387 (low Reynolds number)",
         "shape_is_thickness": True,
         "shape_root": 0.16, "shape_tip": 0.09,
         "shape_min": 0.08, "shape_max": 0.20,
@@ -190,7 +190,7 @@ def coordinates(family, shape, te=0.0, n=POINTS_PER_SURFACE):
         return s82x(shape, te, n)
     if family in ("sg6043", "e387"):
         return lowre(family, shape, te, n)
-    raise ValueError(f"ukendt profilfamilie: {family}")
+    raise ValueError(f"unknown airfoil family: {family}")
 
 
 def thickness_ratio(coords):

@@ -97,7 +97,7 @@ class SearchAndChecks(unittest.TestCase):
                          autodesign.candidates(Design(tip_shape="rounded"))[1])
 
     def test_printer(self):
-        for length, text in ((0.30, "ét stykke"), (0.40, "2 stykker"), (0.80, "3 stykker")):
+        for length, text in ((0.30, "one piece"), (0.40, "2 pieces"), (0.80, "3 pieces")):
             state, shown = checks._printer(Design(blade_length=length))
             self.assertEqual(state, "ok")
             self.assertIn(text, shown)

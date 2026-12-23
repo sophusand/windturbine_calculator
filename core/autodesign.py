@@ -116,7 +116,7 @@ def _check(args):
         "start_wind": best["start_wind"], "stop_wind": best["stop_wind"], "stop_reason": best["stop_reason"],
         "max_current": best["max_current"], "gen_rpm_8": best["gen_rpm_8"],
         "beyond_tested": best["beyond_tested"], "tip_speed": best["tip_speed"],
-        "safety_loaded": safety.get("med last"), "safety_free": safety.get("uden last"),
+        "safety_loaded": safety.get("loaded"), "safety_free": safety.get("unloaded"),
         "strong": all(v is None or v >= MIN_SAFETY for v in safety.values()),
         "blade_mass_g": None if mass is None else float(mass * 1000),
         "root_chord_mm": float(st["chord"][0] * 1000), "tip_chord_mm": float(st["chord"][-1] * 1000),
@@ -147,13 +147,13 @@ def search(design: Design, gen: Generator, drive: Drivetrain,
     progress = progress or (lambda f, m="": None)
     grid, too_thin = candidates(design)
     if not grid:
-        raise ValueError("ingen af kombinationerne giver en spids, der er tyk nok til at printe")
+        raise ValueError("none of the combinations gives a tip that is thick enough to print")
     args = lambda d: (d.to_dict(), gen.to_dict(), drive.to_dict(), float(mean_wind), bool(within_tested))
-    progress(0.01, f"afprøver {len(grid)} blade...")
-    scored = _pool(_score, [args(d) for d in grid], progress, 0.02, 0.7, "afprøver blade")
+    progress(0.01, f"trying {len(grid)} blades...")
+    scored = _pool(_score, [args(d) for d in grid], progress, 0.02, 0.7, "trying blades")
     scored = sorted((s for s in scored if s["best"]), key=lambda s: -s["best"]["kwh_year"])
     if not scored:
-        raise ValueError("ingen af bladene gav strøm med nogen kombination af gear og modstand")
+        raise ValueError("none of the blades gave power with any combination of gear and resistance")
 
     # finalists: the one with the most energy, and the lightest of those nearly as good
     top_kwh = scored[0]["best"]["kwh_year"]
@@ -161,7 +161,7 @@ def search(design: Design, gen: Generator, drive: Drivetrain,
     near.sort(key=lambda s: material(Design.from_dict(s["design"])))
     finalists = [scored[0]] + [s for s in near if s is not scored[0]][:CHECK - 1]
     checked = _pool(_check, [args(Design.from_dict(s["design"])) for s in finalists],
-                    progress, 0.7, 1.0, "regner de bedste igen")
+                    progress, 0.7, 1.0, "recalculating the best")
     checked = [c for c in checked if c]
     weak = [c for c in checked if not c["strong"]]
     strong = [c for c in checked if c["strong"]]

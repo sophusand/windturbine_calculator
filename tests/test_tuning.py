@@ -126,7 +126,7 @@ class Api(unittest.TestCase):
 
     def test_bad_mean_wind(self):
         self.assertIn("error", self.api("/api/tuning", {"mean_wind": 0}))
-        self.assertIn("error", self.api("/api/tuning", {"mean_wind": "blæsende"}))
+        self.assertIn("error", self.api("/api/tuning", {"mean_wind": "windy"}))
 
 
 if __name__ == "__main__":

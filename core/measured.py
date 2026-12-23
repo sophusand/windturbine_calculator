@@ -16,7 +16,7 @@ from .numbers import finite
 
 
 def _number(value, what, row):
-    return finite(value, f"Måling {row}: {what}")
+    return finite(value, f"Measurement {row}: {what}")
 
 
 def clean(measurements):
@@ -25,23 +25,23 @@ def clean(measurements):
     if measurements is None:
         return []
     if not isinstance(measurements, list):
-        raise ValueError("'measurements' skal være en liste af objekter")
+        raise ValueError("'measurements' must be a list of objects")
     out = []
     for i, m in enumerate(measurements, start=1):
         if not isinstance(m, dict):
-            raise ValueError("'measurements' skal være en liste af objekter")
+            raise ValueError("'measurements' must be a list of objects")
         if m.get("wind") is None or m.get("power") is None:
-            raise ValueError(f"Måling {i} mangler vind eller effekt")
-        row = {"wind": _number(m["wind"], "vinden", i),
-               "power": _number(m["power"], "effekten", i)}
+            raise ValueError(f"Measurement {i} lacks wind or power")
+        row = {"wind": _number(m["wind"], "the wind", i),
+               "power": _number(m["power"], "the power", i)}
         if row["wind"] <= 0.0:
-            raise ValueError(f"Måling {i}: vinden skal være over 0 m/s")
+            raise ValueError(f"Measurement {i}: the wind must be above 0 m/s")
         if row["power"] < 0.0:
-            raise ValueError(f"Måling {i}: effekten kan ikke være negativ")
+            raise ValueError(f"Measurement {i}: the power cannot be negative")
         if m.get("current") not in (None, ""):
-            row["current"] = _number(m["current"], "strømmen", i)
+            row["current"] = _number(m["current"], "the current", i)
             if row["current"] < 0.0:
-                raise ValueError(f"Måling {i}: strømmen kan ikke være negativ")
+                raise ValueError(f"Measurement {i}: the current cannot be negative")
         out.append(row)
     return out
 
@@ -76,7 +76,7 @@ def compare(measurements, operating):
     operating is analyse()'s list of operating points."""
     rows = clean(measurements)
     if not isinstance(operating, list):
-        raise ValueError("'operating' skal være en liste")
+        raise ValueError("'operating' must be a list")
     pw, pv = _curve(operating, "power")
     cw, cv = _curve(operating, "current")
     points = []

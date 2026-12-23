@@ -40,12 +40,12 @@ class DefaultDesign(unittest.TestCase):
 
     def test_structure_cases(self):
         cases = {s["case"]: s for s in self.res["structure"]}
-        self.assertEqual(set(cases), {"med last", "uden last"})
+        self.assertEqual(set(cases), {"loaded", "unloaded"})
         for s in cases.values():
             self.assertGreater(s["max_stress"], 0.0)
             self.assertGreater(s["blade_mass"], 0.0)
         # running free in 10 m/s is the harder case
-        self.assertGreater(cases["uden last"]["tip_speed"], cases["med last"]["tip_speed"])
+        self.assertGreater(cases["unloaded"]["tip_speed"], cases["loaded"]["tip_speed"])
 
     def test_energy_per_year(self):
         curve = self.res["power_curve"]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Vindmølle Designer -- local web app.
+Wind Turbine Designer -- local web app.
 
 Run:  python3 server.py      (then open http://localhost:8765)
 
@@ -97,7 +97,7 @@ def _search_input(payload):
     drive = Drivetrain.from_dict(payload.get("drivetrain"))
     mean_wind = float(payload.get("mean_wind", energy.DEFAULT_MEAN_WIND))
     if not np.isfinite(mean_wind) or mean_wind <= 0.0:
-        raise ValueError("gennemsnitsvinden skal være over 0 m/s")
+        raise ValueError("the average wind must be above 0 m/s")
     return design, gen, drive, mean_wind, bool(payload.get("within_tested", False))
 
 
@@ -156,25 +156,25 @@ def job_ai(payload):
     context = payload.get("context") or {}
 
     def run(progress):
-        progress(0.1, "spørger Claude...")
+        progress(0.1, "asking Claude...")
         prompt = (
-            "Du er assistent i et skole-vindmølleprojekt. Svar kort og konkret på dansk.\n"
-            "Her er det aktuelle design og de beregnede resultater som JSON. Enhederne "
-            "er SI: m, m/s, o/min, Nm, W, A, V, ohm. 'rotor' er rotoren alene ved sit "
-            "bedste omdrejningstal, 'operating' er arbejdspunkterne med gear, generator "
-            "og belastning, og 'start.wind' er den svageste vind, møllen selv starter i. "
-            "'measurements' er målt på den rigtige mølle (vind, effekt, evt. strøm), og "
-            "'measured_vs_computed' sammenligner dem med beregningen.\n\n"
+            "You are an assistant in a school wind turbine project. Answer briefly and concretely, in the language the question is written in.\n"
+            "Here are the current design and the calculated results as JSON. The units "
+            "are SI: m, m/s, rpm, Nm, W, A, V, ohm. 'rotor' is the rotor alone at its "
+            "best speed, 'operating' holds the operating points with gear, generator "
+            "and load, and 'start.wind' is the lightest wind the turbine starts in by itself. "
+            "'measurements' were taken on the real turbine (wind, power, perhaps current), and "
+            "'measured_vs_computed' compares them with the calculation.\n\n"
             + json.dumps(_rounded(context), ensure_ascii=False, default=_plain)[:24000]
-            + "\n\nSpørgsmål: " + (question or
-               "Vurder designet. Hvad er den vigtigste ting at forbedre, og hvorfor?")
+            + "\n\nQuestion: " + (question or
+               "Assess the design. What is the most important thing to improve, and why?")
         )
         exe = find_claude()
         if not exe:
             raise RuntimeError(
-                "Claude Code (kommandoen 'claude') blev ikke fundet. "
-                "Installer den fra claude.com/claude-code, eller lad være med "
-                "at bruge AI-assistenten.")
+                "Claude Code (the command 'claude') was not found. "
+                "Install it from claude.com/claude-code, or leave "
+                "the AI assistant unused.")
         try:
             proc = subprocess.run(
                 [exe, "-p", prompt],
@@ -182,10 +182,10 @@ def job_ai(payload):
                 cwd=HERE,
             )
         except subprocess.TimeoutExpired:
-            raise RuntimeError("Claude svarede ikke inden for 4 minutter.")
-        progress(0.95, "modtager svar...")
+            raise RuntimeError("Claude did not answer within 4 minutes.")
+        progress(0.95, "receiving the answer...")
         if proc.returncode != 0:
-            raise RuntimeError((proc.stderr or "ukendt fejl").strip()[:500])
+            raise RuntimeError((proc.stderr or "unknown error").strip()[:500])
         return {"answer": proc.stdout.strip()}
 
     return run_in_background(run)
@@ -250,7 +250,7 @@ def handle_api(path, payload):
         try:
             wind, rpm = float(payload.get("wind", 6.0)), float(payload.get("rpm", 0.0))
             if not (0.0 < wind <= 60.0 and 0.0 <= rpm <= 20000.0):
-                raise ValueError("vind eller omdrejningstal er uden for området")
+                raise ValueError("wind or speed is out of range")
             return analysis.blade_loads(Design.from_dict(payload.get("design")), wind, rpm)
         except (TypeError, ValueError) as e:
             return {"error": str(e)}
@@ -330,10 +330,10 @@ def handle_api(path, payload):
         with JOBS_LOCK:
             job = JOBS.get(jid)
         if not job:
-            return {"error": "ukendt job"}
+            return {"error": "unknown job"}
         return job
 
-    return {"error": f"ukendt endpoint: {path}"}
+    return {"error": f"unknown endpoint: {path}"}
 
 
 def _plain(obj):
@@ -342,7 +342,7 @@ def _plain(obj):
         return obj.tolist()
     if isinstance(obj, np.generic):
         return obj.item()
-    raise TypeError(f"kan ikke skrives som JSON: {type(obj).__name__}")
+    raise TypeError(f"cannot be written as JSON: {type(obj).__name__}")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -385,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
             rel += "index.html"
         full = os.path.normpath(os.path.join(HERE, "web", rel))
         if not full.startswith(os.path.join(HERE, "web")) or not os.path.isfile(full):
-            self._send(404, "ikke fundet", "text/plain; charset=utf-8")
+            self._send(404, "not found", "text/plain; charset=utf-8")
             return
         ctype = {".html": "text/html; charset=utf-8",
                  ".js": "text/javascript; charset=utf-8",
@@ -409,13 +409,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         if self._from_elsewhere():
-            self._send(403, {"error": "afvist: forespørgslen kom ikke fra appens egen side"})
+            self._send(403, {"error": "refused: the request did not come from the app's own page"})
             return
         length = int(self.headers.get("Content-Length") or 0)
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
-            self._send(400, {"error": "ugyldig JSON"})
+            self._send(400, {"error": "invalid JSON"})
             return
         try:
             self._send(200, handle_api(path, payload))
@@ -427,8 +427,8 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://localhost:{PORT}"
     print("=" * 54)
-    print("  Vindmølle Designer kører")
-    print(f"  Åbn:  {url}")
+    print("  Wind Turbine Designer is running")
+    print(f"  Open: {url}")
     print("  Stop: Ctrl+C")
     print("=" * 54)
     try:
